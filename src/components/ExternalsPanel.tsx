@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { InviteBox } from './InviteBox'
+import { TechnicianCard } from './TechnicianCard'
 import { ErrorNote } from './Shell'
 import {
   createCompany,
@@ -21,6 +22,7 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
   const invites = useAsync(() => (canManage ? listInvitations(tenant.id) : Promise.resolve([])), [tenant.id, canManage])
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [cardId, setCardId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const reloadAll = () => {
@@ -94,6 +96,9 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
                         <span>
                           <span className="badge">{EXT_ROLE_LABEL[p.role]}</span>{' '}
                           {p.status === 'disabled' && <span className="badge bad">Deshabilitado</span>}{' '}
+                          <button className="btn ghost" onClick={() => setCardId(cardId === p.id ? null : p.id)}>
+                            {cardId === p.id ? 'Ocultar ficha' : 'Ver ficha'}
+                          </button>{' '}
                           {canManage && (
                             <button
                               className="btn ghost"
@@ -105,6 +110,11 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
                         </span>
                       </li>
                     ))}
+                    {cardId && members.some((p) => p.id === cardId) && (
+                      <li key="card">
+                        <TechnicianCard tenantId={tenant.id} memberId={cardId} onClose={() => setCardId(null)} />
+                      </li>
+                    )}
                     {pending.map((i) => (
                       <li key={i.id}>
                         <span>

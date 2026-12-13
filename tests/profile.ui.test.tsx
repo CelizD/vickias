@@ -5,15 +5,18 @@ import { Shell } from '../src/components/Shell'
 
 const a = vi.hoisted(() => ({
   getMyProfile: vi.fn(), updateMyProfile: vi.fn(), uploadAvatar: vi.fn(), removeAvatar: vi.fn(), avatarUrl: vi.fn(), loadContext: vi.fn(),
+  getNotificationPrefs: vi.fn(), setNotificationPrefs: vi.fn(),
   changePassword: vi.fn(), signOutEverywhere: vi.fn(), requestAccountDeletion: vi.fn(), cancelAccountDeletion: vi.fn(), myDeletionRequest: vi.fn(),
   signOutSpy: vi.fn(),
 }))
-vi.mock('../src/lib/api', () => ({ exportMyData: vi.fn(), PASSWORD_MIN: 10, ...a }))
+vi.mock('../src/lib/api', () => ({ exportMyData: vi.fn(), PASSWORD_MIN: 10, MAX_SKILLS: 10, MAX_SKILL_LENGTH: 40,
+  NOTIFICATION_KINDS: [{ value: 'message', label: 'Mensajes' }, { value: 'announcement', label: 'Comunicados' }, { value: 'document_review', label: 'Revisión de documentos' }, { value: 'document_alert', label: 'Documentos por vencer' }, { value: 'work', label: 'Trabajos' }],
+  ...a }))
 vi.mock('../src/lib/auth', () => ({
   useAuth: () => ({ session: { user: { id: 'me', email: 'yo@example.com' } }, signOut: a.signOutSpy }),
 }))
 
-const profile = { id: 'me', email: 'yo@example.com', fullName: 'Ana', phone: '555', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '777', avatarPath: '' }
+const profile = { id: 'me', email: 'yo@example.com', fullName: 'Ana', phone: '555', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '777', avatarPath: '', skills: ['Soldadura', 'Electricidad'], yearsExperience: 8 }
 
 beforeEach(() => {
   a.getMyProfile.mockResolvedValue(profile)
@@ -44,6 +47,8 @@ describe('Mi perfil: datos', () => {
     expect(screen.getByDisplayValue('555')).toBeTruthy()
     expect(screen.getByDisplayValue('Luis')).toBeTruthy()
     expect(screen.getByDisplayValue('777')).toBeTruthy()
+    expect(screen.getByDisplayValue('Soldadura, Electricidad')).toBeTruthy()
+    expect(screen.getByDisplayValue('8')).toBeTruthy()
     const email = screen.getByDisplayValue('yo@example.com') as HTMLInputElement
     expect(email.readOnly).toBe(true)
     expect(email.disabled).toBe(true)
@@ -54,7 +59,7 @@ describe('Mi perfil: datos', () => {
     fireEvent.change(screen.getByDisplayValue('Ana'), { target: { value: 'Ana Pérez' } })
     fireEvent.change(screen.getByDisplayValue('Luis'), { target: { value: 'Mamá' } })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
-    await waitFor(() => expect(a.updateMyProfile).toHaveBeenCalledWith({ fullName: 'Ana Pérez', phone: '555', jobTitle: 'Técnica', emergencyName: 'Mamá', emergencyPhone: '777' }))
+    await waitFor(() => expect(a.updateMyProfile).toHaveBeenCalledWith({ fullName: 'Ana Pérez', phone: '555', jobTitle: 'Técnica', emergencyName: 'Mamá', emergencyPhone: '777', skills: ['Soldadura', 'Electricidad'], yearsExperience: 8 }))
     expect((await screen.findByRole('status')).textContent).toContain('Perfil guardado')
   })
   it('muestra el error si falla al guardar', async () => {
@@ -224,5 +229,71 @@ describe('Mi perfil: seguridad', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sí, pedir la baja' }))
     expect((await screen.findByRole('alert')).textContent).toContain('No se pudo enviar')
     expect(screen.getByRole('button', { name: 'Sí, pedir la baja' })).toBeTruthy()
+  })
+})
+
+describe('Mi perfil: especialidades y experiencia', () => {
+  it('convierte el texto en lista (recorta, quita vacías) y los años en número', async () => {
+    a.updateMyProfile.mockResolvedValue(undefined)
+    await open()
+    fireEvent.change(screen.getByDisplayValue('Soldadura, Electricidad'), { target: { value: ' Plomería ,, Frío  ,' } })
+    fireEvent.change(screen.getByDisplayValue('8'), { target: { value: '12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(a.updateMyProfile).toHaveBeenCalled())
+    expect(a.updateMyProfile.mock.calls[0][0]).toMatchObject({ skills: ['Plomería', 'Frío'], yearsExperience: 12 })
+  })
+  it('los años vacíos se guardan como "sin dato"', async () => {
+    a.updateMyProfile.mockResolvedValue(undefined)
+    await open()
+    fireEvent.change(screen.getByDisplayValue('8'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(a.updateMyProfile).toHaveBeenCalled())
+    expect(a.updateMyProfile.mock.calls[0][0].yearsExperience).toBeNull()
+  })
+})
+
+describe('Mi perfil: avisos', () => {
+  async function notices(prefs = { emailEnabled: true, pushEnabled: true, mutedKinds: [] as string[] }) {
+    a.getNotificationPrefs.mockResolvedValue(prefs)
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Avisos' }))
+    await screen.findByLabelText('Recibir avisos por correo')
+  }
+  it('muestra el estado actual y consulta con el usuario correcto', async () => {
+    await notices({ emailEnabled: false, pushEnabled: true, mutedKinds: ['work'] })
+    expect(a.getNotificationPrefs).toHaveBeenCalledWith('me')
+    expect((screen.getByLabelText('Recibir avisos por correo') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByLabelText(/push/) as HTMLInputElement).checked).toBe(true)
+    expect((screen.getByLabelText('Trabajos') as HTMLInputElement).checked).toBe(false)
+    expect((screen.getByLabelText('Mensajes') as HTMLInputElement).checked).toBe(true)
+  })
+  it('apagar el correo guarda el cambio', async () => {
+    a.setNotificationPrefs.mockResolvedValue(undefined)
+    await notices()
+    fireEvent.click(screen.getByLabelText('Recibir avisos por correo'))
+    await waitFor(() => expect(a.setNotificationPrefs).toHaveBeenCalledWith('me', { emailEnabled: false, pushEnabled: true, mutedKinds: [] }))
+    expect((await screen.findByRole('status')).textContent).toContain('guardadas')
+  })
+  it('silenciar y reactivar una categoría', async () => {
+    a.setNotificationPrefs.mockResolvedValue(undefined)
+    await notices()
+    fireEvent.click(screen.getByLabelText('Comunicados'))
+    await waitFor(() => expect(a.setNotificationPrefs).toHaveBeenLastCalledWith('me', { emailEnabled: true, pushEnabled: true, mutedKinds: ['announcement'] }))
+    await waitFor(() => expect((screen.getByLabelText('Comunicados') as HTMLInputElement).disabled).toBe(false))
+    fireEvent.click(screen.getByLabelText('Comunicados'))
+    await waitFor(() => expect(a.setNotificationPrefs).toHaveBeenLastCalledWith('me', { emailEnabled: true, pushEnabled: true, mutedKinds: [] }))
+  })
+  it('si falla guardar, avisa y deshace el cambio', async () => {
+    a.setNotificationPrefs.mockRejectedValue(new Error('x'))
+    await notices()
+    fireEvent.click(screen.getByLabelText('Recibir avisos por correo'))
+    expect((await screen.findByRole('alert')).textContent).toContain('No se pudo guardar')
+    await waitFor(() => expect((screen.getByLabelText('Recibir avisos por correo') as HTMLInputElement).checked).toBe(true))
+  })
+  it('si no cargan, lo dice', async () => {
+    a.getNotificationPrefs.mockRejectedValue(new Error('x'))
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Avisos' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('No se pudieron cargar')
   })
 })

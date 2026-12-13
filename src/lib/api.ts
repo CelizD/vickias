@@ -898,8 +898,12 @@ export interface MyProfile {
   emergencyName: string
   emergencyPhone: string
   avatarPath: string
+  skills: string[]
+  yearsExperience: number | null
 }
-export type ProfileFields = Pick<MyProfile, 'fullName' | 'phone' | 'jobTitle' | 'emergencyName' | 'emergencyPhone'>
+export type ProfileFields = Pick<MyProfile, 'fullName' | 'phone' | 'jobTitle' | 'emergencyName' | 'emergencyPhone' | 'skills' | 'yearsExperience'>
+export const MAX_SKILLS = 10
+export const MAX_SKILL_LENGTH = 40
 
 const AVATARS_BUCKET = 'avatars'
 export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
@@ -908,9 +912,11 @@ const AVATAR_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png':
 export async function getMyProfile(): Promise<MyProfile> {
   const { data, error } = await db().rpc('my_profile')
   fail(error)
-  const r = data as Record<string, string> | null
+  const r = data as Record<string, any> | null
   if (!r) throw new Error('No se encontró tu perfil.')
   return {
+    skills: Array.isArray(r.skills) ? (r.skills as string[]) : [],
+    yearsExperience: typeof r.years_experience === 'number' ? r.years_experience : null,
     id: r.id, email: r.email ?? '', fullName: r.full_name ?? '', phone: r.phone ?? '', jobTitle: r.job_title ?? '',
     emergencyName: r.emergency_name ?? '', emergencyPhone: r.emergency_phone ?? '', avatarPath: r.avatar_path ?? '',
   }
@@ -926,6 +932,10 @@ export function checkProfileFields(f: ProfileFields): string | null {
   if (!PHONE_RE.test(f.phone.trim())) return 'El teléfono solo admite números, espacios y + ( ) . -'
   if (!PHONE_RE.test(f.emergencyPhone.trim())) return 'El teléfono de emergencia solo admite números, espacios y + ( ) . -'
   if (f.emergencyName.trim().length > 120) return 'El nombre del contacto de emergencia admite hasta 120 caracteres.'
+  const skills = f.skills.map((x) => x.trim()).filter(Boolean)
+  if (skills.length > MAX_SKILLS) return `Máximo ${MAX_SKILLS} especialidades.`
+  if (skills.some((x) => x.length > MAX_SKILL_LENGTH)) return `Cada especialidad admite hasta ${MAX_SKILL_LENGTH} caracteres.`
+  if (f.yearsExperience !== null && (!Number.isInteger(f.yearsExperience) || f.yearsExperience < 0 || f.yearsExperience > 60)) return 'Los años de experiencia van de 0 a 60.'
   return null
 }
 
@@ -935,6 +945,7 @@ export async function updateMyProfile(f: ProfileFields): Promise<void> {
   const { error } = await db().rpc('update_my_profile', {
     p_full_name: f.fullName, p_phone: f.phone, p_job_title: f.jobTitle,
     p_emergency_name: f.emergencyName, p_emergency_phone: f.emergencyPhone,
+    p_skills: f.skills.map((x) => x.trim()).filter(Boolean), p_years: f.yearsExperience,
   })
   fail(error)
 }
@@ -1030,4 +1041,47 @@ export async function operatorDeletionRequests(): Promise<DeletionRequest[]> {
   const { data, error } = await db().rpc('operator_list_deletion_requests')
   fail(error)
   return (data ?? []) as DeletionRequest[]
+}
+
+// ---------- Preferencias de aviso ----------
+
+export const NOTIFICATION_KINDS = [
+  { value: 'message', label: 'Mensajes' },
+  { value: 'announcement', label: 'Comunicados' },
+  { value: 'document_review', label: 'Revisión de documentos' },
+  { value: 'document_alert', label: 'Documentos por vencer' },
+  { value: 'work', label: 'Trabajos' },
+] as const
+export interface NotificationPrefs { emailEnabled: boolean; pushEnabled: boolean; mutedKinds: string[] }
+
+export async function getNotificationPrefs(userId: string): Promise<NotificationPrefs> {
+  const { data, error } = await db().from('notification_preferences').select('email_enabled, push_enabled, muted_kinds').eq('user_id', userId).maybeSingle()
+  fail(error)
+  const r = data as { email_enabled: boolean; push_enabled: boolean; muted_kinds: string[] } | null
+  return { emailEnabled: r?.email_enabled ?? true, pushEnabled: r?.push_enabled ?? true, mutedKinds: r?.muted_kinds ?? [] }
+}
+
+export async function setNotificationPrefs(userId: string, p: NotificationPrefs): Promise<void> {
+  const known = new Set<string>(NOTIFICATION_KINDS.map((k) => k.value))
+  const { error } = await db().from('notification_preferences').upsert({
+    user_id: userId, email_enabled: p.emailEnabled, push_enabled: p.pushEnabled,
+    muted_kinds: p.mutedKinds.filter((k) => known.has(k)), updated_at: new Date().toISOString(),
+  })
+  fail(error)
+}
+
+// ---------- Ficha del técnico ----------
+
+export interface TechnicianCardData {
+  member: { id: string; role: ExtRole; status: 'active' | 'disabled'; company_id: string; company_name: string }
+  profile: { full_name: string; email: string; phone: string; job_title: string; avatar_path: string; skills: string[]; years_experience: number | null } | null
+  apt: boolean | null
+  documents: Array<{ type_name: string; state: string; expires_on: string | null }>
+  courses: Array<{ title: string; required: boolean; state: string; expires_at: string | null }>
+}
+export async function technicianCard(tenantId: string, memberId: string): Promise<TechnicianCardData> {
+  const { data, error } = await db().rpc('technician_card', { p_tenant: tenantId, p_member: memberId })
+  fail(error)
+  if (!data) throw new Error('No se encontró la ficha.')
+  return data as TechnicianCardData
 }

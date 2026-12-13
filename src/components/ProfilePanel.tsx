@@ -1,15 +1,16 @@
 import type { ChangeEvent, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import {
-  avatarUrl, cancelAccountDeletion, changePassword, getMyProfile, loadContext, myDeletionRequest, removeAvatar, requestAccountDeletion,
-  signOutEverywhere, updateMyProfile, uploadAvatar, PASSWORD_MIN, type ProfileFields,
+  avatarUrl, cancelAccountDeletion, changePassword, getMyProfile, getNotificationPrefs, loadContext, myDeletionRequest, removeAvatar,
+  requestAccountDeletion, setNotificationPrefs, signOutEverywhere, updateMyProfile, uploadAvatar, MAX_SKILLS, MAX_SKILL_LENGTH,
+  NOTIFICATION_KINDS, PASSWORD_MIN, type NotificationPrefs, type ProfileFields,
 } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { EXT_ROLE_LABEL, TENANT_ROLE_LABEL } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
 type Msg = { ok: boolean; text: string } | null
-const EMPTY: ProfileFields = { fullName: '', phone: '', jobTitle: '', emergencyName: '', emergencyPhone: '' }
+const EMPTY: ProfileFields = { fullName: '', phone: '', jobTitle: '', emergencyName: '', emergencyPhone: '', skills: [], yearsExperience: null }
 
 function Note({ msg }: { msg: Msg }) {
   return msg ? (
@@ -35,6 +36,8 @@ function Initials({ name, email }: { name: string; email: string }) {
 function DataTab() {
   const [email, setEmail] = useState('')
   const [form, setForm] = useState<ProfileFields>(EMPTY)
+  const [skillsText, setSkillsText] = useState('')
+  const [years, setYears] = useState('')
   const [avatarPath, setAvatarPath] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -49,7 +52,9 @@ function DataTab() {
       .then((p) => {
         if (!alive) return
         setEmail(p.email)
-        setForm({ fullName: p.fullName, phone: p.phone, jobTitle: p.jobTitle, emergencyName: p.emergencyName, emergencyPhone: p.emergencyPhone })
+        setForm({ fullName: p.fullName, phone: p.phone, jobTitle: p.jobTitle, emergencyName: p.emergencyName, emergencyPhone: p.emergencyPhone, skills: p.skills, yearsExperience: p.yearsExperience })
+        setSkillsText(p.skills.join(', '))
+        setYears(p.yearsExperience === null ? '' : String(p.yearsExperience))
         setAvatarPath(p.avatarPath)
         setLoaded(true)
       })
@@ -64,14 +69,15 @@ function DataTab() {
     return () => { alive = false }
   }, [avatarPath])
 
-  const set = (k: keyof ProfileFields) => (e: ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  const set = (k: 'fullName' | 'phone' | 'jobTitle' | 'emergencyName' | 'emergencyPhone') => (e: ChangeEvent<HTMLInputElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setMsg(null)
     try {
-      await updateMyProfile(form)
+      const yearsNum = years.trim() === '' ? null : Number(years)
+      await updateMyProfile({ ...form, skills: skillsText.split(',').map((x) => x.trim()).filter(Boolean), yearsExperience: yearsNum })
       setMsg({ ok: true, text: 'Perfil guardado.' })
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'No se pudo guardar.' })
@@ -147,6 +153,15 @@ function DataTab() {
           <input value={form.jobTitle} onChange={set('jobTitle')} maxLength={80} disabled={!loaded} placeholder="Ej. Técnico electricista" />
         </label>
         <label>
+          Especialidades (separadas por comas)
+          <input value={skillsText} onChange={(e) => setSkillsText(e.target.value)} disabled={!loaded} placeholder="Ej. Soldadura, Electricidad" />
+        </label>
+        <p className="muted">Hasta {MAX_SKILLS}, de {MAX_SKILL_LENGTH} caracteres cada una. La empresa las ve en tu ficha.</p>
+        <label>
+          Años de experiencia
+          <input type="number" min={0} max={60} value={years} onChange={(e) => setYears(e.target.value)} disabled={!loaded} />
+        </label>
+        <label>
           Teléfono
           <input value={form.phone} onChange={set('phone')} maxLength={40} inputMode="tel" disabled={!loaded} />
         </label>
@@ -163,6 +178,60 @@ function DataTab() {
         <Note msg={msg} />
         <button className="btn" disabled={busy || !loaded}>Guardar</button>
       </form>
+    </div>
+  )
+}
+
+function NoticesTab() {
+  const { session } = useAuth()
+  const uid = session?.user.id ?? ''
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<Msg>(null)
+
+  useEffect(() => {
+    let alive = true
+    getNotificationPrefs(uid).then((p) => alive && setPrefs(p)).catch(() => alive && setMsg({ ok: false, text: 'No se pudieron cargar tus preferencias.' }))
+    return () => { alive = false }
+  }, [uid])
+
+  async function change(next: NotificationPrefs) {
+    const before = prefs
+    setPrefs(next)
+    setBusy(true)
+    setMsg(null)
+    try {
+      await setNotificationPrefs(uid, next)
+      setMsg({ ok: true, text: 'Preferencias guardadas.' })
+    } catch {
+      setPrefs(before)
+      setMsg({ ok: false, text: 'No se pudo guardar. Intenta de nuevo.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!prefs) return <Note msg={msg} />
+  const toggleKind = (kind: string, on: boolean) =>
+    change({ ...prefs, mutedKinds: on ? prefs.mutedKinds.filter((k) => k !== kind) : [...prefs.mutedKinds, kind] })
+  return (
+    <div>
+      <p className="muted">Los avisos siempre aparecen en la campana de la app. Aquí eliges si además te llegan por correo o al dispositivo.</p>
+      <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <input type="checkbox" checked={prefs.emailEnabled} disabled={busy} onChange={(e) => void change({ ...prefs, emailEnabled: e.target.checked })} />
+        Recibir avisos por correo
+      </label>
+      <label style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <input type="checkbox" checked={prefs.pushEnabled} disabled={busy} onChange={(e) => void change({ ...prefs, pushEnabled: e.target.checked })} />
+        Recibir avisos en este dispositivo (push)
+      </label>
+      <h3>Qué avisos quiero recibir por correo y push</h3>
+      {NOTIFICATION_KINDS.map((k) => (
+        <label key={k.value} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <input type="checkbox" checked={!prefs.mutedKinds.includes(k.value)} disabled={busy} onChange={(e) => void toggleKind(k.value, e.target.checked)} />
+          {k.label}
+        </label>
+      ))}
+      <Note msg={msg} />
     </div>
   )
 }
@@ -314,16 +383,17 @@ function OrganizationsTab() {
 }
 
 export function ProfilePanel({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<'datos' | 'organizaciones' | 'seguridad'>('datos')
+  const [tab, setTab] = useState<'datos' | 'organizaciones' | 'avisos' | 'seguridad'>('datos')
   return (
     <section className="card" aria-label="Mi perfil">
       <h2>Mi perfil</h2>
       <nav className="tabs">
         <button type="button" className={tab === 'datos' ? 'active' : ''} onClick={() => setTab('datos')}>Mis datos</button>
         <button type="button" className={tab === 'organizaciones' ? 'active' : ''} onClick={() => setTab('organizaciones')}>Mis organizaciones</button>
+        <button type="button" className={tab === 'avisos' ? 'active' : ''} onClick={() => setTab('avisos')}>Avisos</button>
         <button type="button" className={tab === 'seguridad' ? 'active' : ''} onClick={() => setTab('seguridad')}>Seguridad</button>
       </nav>
-      {tab === 'datos' ? <DataTab /> : tab === 'organizaciones' ? <OrganizationsTab /> : <SecurityTab />}
+      {tab === 'datos' ? <DataTab /> : tab === 'organizaciones' ? <OrganizationsTab /> : tab === 'avisos' ? <NoticesTab /> : <SecurityTab />}
       <p><button type="button" className="btn ghost" onClick={onClose}>Cerrar</button></p>
     </section>
   )

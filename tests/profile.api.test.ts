@@ -10,6 +10,9 @@ const h = vi.hoisted(() => ({
   updateUser: [] as unknown[],
   authError: null as { message: string } | null,
   signOutArgs: [] as unknown[],
+  prefsRow: null as unknown,
+  prefsError: null as { message: string } | null,
+  upserts: [] as unknown[],
 }))
 vi.mock('../src/lib/supabase', () => ({
   supabase: {
@@ -18,6 +21,10 @@ vi.mock('../src/lib/supabase', () => ({
       updateUser: async (a: unknown) => { h.updateUser.push(a); return { error: h.authError } },
       signOut: async (a: unknown) => { h.signOutArgs.push(a); return { error: h.authError } },
     },
+    from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: h.prefsRow, error: h.prefsError }) }) }),
+      upsert: async (row: unknown) => { h.upserts.push(row); return { error: h.prefsError } },
+    }),
     rpc: async (name: string, args: unknown) => {
       h.rpcCalls.push([name, args])
       return h.rpcResult[name] ?? { data: null, error: null }
@@ -31,9 +38,9 @@ vi.mock('../src/lib/supabase', () => ({
     },
   },
 }))
-import { avatarUrl, cancelAccountDeletion, changePassword, checkAvatarFile, checkNewPassword, myDeletionRequest, operatorDeletionRequests, requestAccountDeletion, signOutEverywhere, checkProfileFields, getMyProfile, removeAvatar, updateMyProfile, uploadAvatar } from '../src/lib/api'
+import { NOTIFICATION_KINDS, getNotificationPrefs, setNotificationPrefs, technicianCard, avatarUrl, cancelAccountDeletion, changePassword, checkAvatarFile, checkNewPassword, myDeletionRequest, operatorDeletionRequests, requestAccountDeletion, signOutEverywhere, checkProfileFields, getMyProfile, removeAvatar, updateMyProfile, uploadAvatar } from '../src/lib/api'
 
-const ok = { fullName: 'Ana Pérez', phone: '+52 55 1234', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '555 000' }
+const ok = { fullName: 'Ana Pérez', phone: '+52 55 1234', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '555 000', skills: ['Soldadura', 'Electricidad'], yearsExperience: 5 as number | null }
 const file = (type: string, size: number) => ({ type, size }) as unknown as File
 
 beforeEach(() => {
@@ -46,12 +53,17 @@ beforeEach(() => {
   h.updateUser.length = 0
   h.signOutArgs.length = 0
   h.authError = null
+  h.prefsRow = null
+  h.prefsError = null
+  h.upserts.length = 0
 })
 
 describe('perfil: datos', () => {
   it('traduce la respuesta del servidor', async () => {
-    h.rpcResult.my_profile = { data: { id: 'me', email: 'a@b.c', full_name: 'Ana', phone: '1', job_title: 'T', emergency_name: 'L', emergency_phone: '2', avatar_path: 'me/x.png' }, error: null }
-    expect(await getMyProfile()).toEqual({ id: 'me', email: 'a@b.c', fullName: 'Ana', phone: '1', jobTitle: 'T', emergencyName: 'L', emergencyPhone: '2', avatarPath: 'me/x.png' })
+    h.rpcResult.my_profile = { data: { id: 'me', email: 'a@b.c', full_name: 'Ana', phone: '1', job_title: 'T', emergency_name: 'L', emergency_phone: '2', avatar_path: 'me/x.png', skills: ['A', 'B'], years_experience: 7 }, error: null }
+    expect(await getMyProfile()).toEqual({ id: 'me', email: 'a@b.c', fullName: 'Ana', phone: '1', jobTitle: 'T', emergencyName: 'L', emergencyPhone: '2', avatarPath: 'me/x.png', skills: ['A', 'B'], yearsExperience: 7 })
+    h.rpcResult.my_profile = { data: { id: 'me', email: 'a@b.c', full_name: 'Ana' }, error: null }
+    expect(await getMyProfile()).toMatchObject({ skills: [], yearsExperience: null })
   })
   it('falla si no hay perfil', async () => {
     await expect(getMyProfile()).rejects.toThrow('No se encontró')
@@ -66,10 +78,21 @@ describe('perfil: datos', () => {
     expect(checkProfileFields({ ...ok, phone: '55abc' })).toContain('teléfono')
     expect(checkProfileFields({ ...ok, emergencyPhone: 'hola' })).toContain('emergencia')
     expect(checkProfileFields({ ...ok, emergencyName: 'x'.repeat(121) })).toContain('120')
+    expect(checkProfileFields({ ...ok, skills: Array.from({ length: 10 }, (_, i) => `E${i}`) })).toBeNull()
+    expect(checkProfileFields({ ...ok, skills: Array.from({ length: 11 }, (_, i) => `E${i}`) })).toContain('Máximo 10')
+    expect(checkProfileFields({ ...ok, skills: [...Array.from({ length: 10 }, (_, i) => `E${i}`), '  ', ''] })).toBeNull() // las vacías no cuentan
+    expect(checkProfileFields({ ...ok, skills: ['x'.repeat(40)] })).toBeNull()
+    expect(checkProfileFields({ ...ok, skills: ['x'.repeat(41)] })).toContain('40')
+    expect(checkProfileFields({ ...ok, yearsExperience: null })).toBeNull()
+    expect(checkProfileFields({ ...ok, yearsExperience: 0 })).toBeNull()
+    expect(checkProfileFields({ ...ok, yearsExperience: 60 })).toBeNull()
+    expect(checkProfileFields({ ...ok, yearsExperience: 61 })).toContain('0 a 60')
+    expect(checkProfileFields({ ...ok, yearsExperience: -1 })).toContain('0 a 60')
+    expect(checkProfileFields({ ...ok, yearsExperience: 2.5 })).toContain('0 a 60')
   })
   it('envía los campos al servidor con los nombres correctos', async () => {
     await updateMyProfile(ok)
-    expect(h.rpcCalls).toEqual([['update_my_profile', { p_full_name: 'Ana Pérez', p_phone: '+52 55 1234', p_job_title: 'Técnica', p_emergency_name: 'Luis', p_emergency_phone: '555 000' }]])
+    expect(h.rpcCalls).toEqual([['update_my_profile', { p_full_name: 'Ana Pérez', p_phone: '+52 55 1234', p_job_title: 'Técnica', p_emergency_name: 'Luis', p_emergency_phone: '555 000', p_skills: ['Soldadura', 'Electricidad'], p_years: 5 }]])
   })
   it('no llama al servidor si no pasa la validación; propaga errores del servidor', async () => {
     await expect(updateMyProfile({ ...ok, fullName: '' })).rejects.toThrow()
@@ -184,5 +207,40 @@ describe('seguridad de la cuenta', () => {
     expect(h.rpcCalls).toHaveLength(0)
     await requestAccountDeletion('x'.repeat(500))
     expect(h.rpcCalls).toHaveLength(1)
+  })
+})
+
+describe('preferencias de aviso (api)', () => {
+  it('sin fila: todo activado y nada silenciado', async () => {
+    expect(await getNotificationPrefs('me')).toEqual({ emailEnabled: true, pushEnabled: true, mutedKinds: [] })
+  })
+  it('lee lo guardado', async () => {
+    h.prefsRow = { email_enabled: false, push_enabled: true, muted_kinds: ['work'] }
+    expect(await getNotificationPrefs('me')).toEqual({ emailEnabled: false, pushEnabled: true, mutedKinds: ['work'] })
+  })
+  it('guarda solo categorías conocidas', async () => {
+    await setNotificationPrefs('me', { emailEnabled: true, pushEnabled: false, mutedKinds: ['work', 'inventada', 'message'] })
+    expect(h.upserts[0]).toMatchObject({ user_id: 'me', email_enabled: true, push_enabled: false, muted_kinds: ['work', 'message'] })
+  })
+  it('propaga el error al guardar y al leer', async () => {
+    h.prefsError = { message: 'boom' }
+    await expect(setNotificationPrefs('me', { emailEnabled: true, pushEnabled: true, mutedKinds: [] })).rejects.toThrow('boom')
+    await expect(getNotificationPrefs('me')).rejects.toThrow('boom')
+  })
+  it('las categorías coinciden con las que acepta la base de datos', () => {
+    expect(NOTIFICATION_KINDS.map((k) => k.value)).toEqual(['message', 'announcement', 'document_review', 'document_alert', 'work'])
+  })
+})
+
+describe('ficha del técnico (api)', () => {
+  it('pide la ficha con empresa y persona', async () => {
+    h.rpcResult.technician_card = { data: { member: { id: 'm' } }, error: null }
+    await technicianCard('t1', 'm1')
+    expect(h.rpcCalls[0]).toEqual(['technician_card', { p_tenant: 't1', p_member: 'm1' }])
+  })
+  it('falla si no hay datos o el servidor rechaza', async () => {
+    await expect(technicianCard('t1', 'm1')).rejects.toThrow('No se encontró')
+    h.rpcResult.technician_card = { data: null, error: { message: 'Sin acceso' } }
+    await expect(technicianCard('t1', 'm1')).rejects.toThrow('Sin acceso')
   })
 })

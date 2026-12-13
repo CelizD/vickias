@@ -6,8 +6,9 @@ let db: PGlite
 let ana: string, beto: string, ajeno: string
 
 const upd = (v: Partial<Record<string, string>> = {}) =>
-  db.query(`SELECT public.update_my_profile($1,$2,$3,$4,$5)`, [
+  db.query(`SELECT public.update_my_profile($1,$2,$3,$4,$5,$6::text[],$7)`, [
     v.name ?? 'Ana Pérez', v.phone ?? '+52 55 1234 5678', v.job ?? 'Supervisora', v.emName ?? 'Luis', v.emPhone ?? '555 000 1111',
+    [], null,
   ])
 
 beforeAll(async () => {

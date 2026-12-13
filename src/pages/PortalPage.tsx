@@ -8,6 +8,7 @@ import { PortalDocuments } from '../components/PortalDocuments'
 import { PortalSafety } from '../components/PortalSafety'
 import { InviteBox } from '../components/InviteBox'
 import { ErrorNote, Shell } from '../components/Shell'
+import { TechnicianCard } from '../components/TechnicianCard'
 import { listExternalPeople, listInvitations, revokeInvitation, setExternalMemberStatus } from '../lib/api'
 import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
@@ -88,6 +89,7 @@ function TeamSection({ membership: m }: { membership: ExternalMembership }) {
   const people = useAsync(() => listExternalPeople(m.tenant.id), [m.tenant.id])
   const invites = useAsync(() => listInvitations(m.tenant.id), [m.tenant.id])
   const [error, setError] = useState<string | null>(null)
+  const [cardId, setCardId] = useState<string | null>(null)
   const team = (people.data ?? []).filter((p) => p.external_company_id === m.company.id)
   const pending = (invites.data ?? []).filter((i) => i.external_company_id === m.company.id)
   const reload = () => {
@@ -115,6 +117,9 @@ function TeamSection({ membership: m }: { membership: ExternalMembership }) {
             <span>
               <span className="badge">{EXT_ROLE_LABEL[p.role]}</span>{' '}
               {p.status === 'disabled' && <span className="badge bad">Deshabilitado</span>}{' '}
+              <button className="btn ghost" onClick={() => setCardId(cardId === p.id ? null : p.id)}>
+                {cardId === p.id ? 'Ocultar ficha' : 'Ver ficha'}
+              </button>{' '}
               {p.role !== 'ext_admin' && (
                 <button
                   className="btn ghost"
@@ -126,6 +131,11 @@ function TeamSection({ membership: m }: { membership: ExternalMembership }) {
             </span>
           </li>
         ))}
+        {cardId && team.some((p) => p.id === cardId) && (
+          <li key="card">
+            <TechnicianCard tenantId={m.tenant.id} memberId={cardId} onClose={() => setCardId(null)} />
+          </li>
+        )}
         {pending.map((i) => (
           <li key={i.id}>
             <span>
