@@ -12,9 +12,12 @@ select id, public from storage.buckets where id in ('documents', 'evidence');
 -- 4) Debe devolver 1 fila: el disparador que crea el perfil al registrarse.
 select tgname from pg_trigger where tgname = 'on_auth_user_created';
 
--- 5) Debe devolver 0 filas: funciones públicas ejecutables por usuarios SIN sesión (anon).
+-- 5) Funciones públicas ejecutables SIN sesión (anon). Lo esperado son solo estas 6:
+--    is_tenant_member, has_tenant_role, handle_new_user, protect_last_admin, touch_updated_at, invitation_preview.
+--    (invitation_preview es a propósito: muestra a quién invitan antes de crear la cuenta.)
+--    Si aparece CUALQUIER otra, avísame con el nombre: Supabase da permisos por defecto a funciones nuevas.
 select p.proname
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prokind = 'f'
   and has_function_privilege('anon', p.oid, 'EXECUTE')
-  and p.proname not in ('is_tenant_member', 'has_tenant_role');
+order by 1;
