@@ -31,19 +31,20 @@ describe('cron de avisos de vencimiento', () => {
     expect((await call('Bearer otra-cosa-larga-xxxxxxxxx')).code).toBe(401)
     expect(h.calls).toEqual([])
   })
-  it('genera avisos de documentos y de cursos y devuelve ambos conteos', async () => {
+  it('genera avisos de documentos, cursos y contratos y devuelve los tres conteos', async () => {
     h.results.generate_document_alerts = { data: 3, error: null }
     h.results.generate_course_alerts = { data: 2, error: null }
+    h.results.generate_contract_alerts = { data: 1, error: null }
     const r = await call(`Bearer ${SECRET}`)
     expect(r.code).toBe(200)
-    expect(r.body).toEqual({ ok: true, created: 3, courses: 2 })
-    expect(h.calls).toEqual(['generate_document_alerts', 'generate_course_alerts'])
+    expect(r.body).toEqual({ ok: true, created: 3, courses: 2, contracts: 1 })
+    expect(h.calls).toEqual(['generate_document_alerts', 'generate_course_alerts', 'generate_contract_alerts'])
   })
   it('si fallan los cursos, los documentos igual se generaron y responde 500', async () => {
     h.results.generate_course_alerts = { data: null, error: { message: 'no existe la función' } }
     const r = await call(`Bearer ${SECRET}`)
     expect(r.code).toBe(500)
-    expect(h.calls).toEqual(['generate_document_alerts', 'generate_course_alerts'])
+    expect(h.calls).toEqual(['generate_document_alerts', 'generate_course_alerts', 'generate_contract_alerts'])
     expect(JSON.stringify(r.body)).not.toContain('no existe')
   })
   it('si fallan los documentos, igual intenta los cursos y responde 500', async () => {
@@ -51,6 +52,12 @@ describe('cron de avisos de vencimiento', () => {
     const r = await call(`Bearer ${SECRET}`)
     expect(r.code).toBe(500)
     expect(h.calls).toContain('generate_course_alerts')
+  })
+  it('si fallan los contratos, responde 500 sin ocultar el resto', async () => {
+    h.results.generate_contract_alerts = { data: null, error: { message: 'boom' } }
+    const r = await call(`Bearer ${SECRET}`)
+    expect(r.code).toBe(500)
+    expect(h.calls).toEqual(['generate_document_alerts', 'generate_course_alerts', 'generate_contract_alerts'])
   })
   it('sin Supabase configurado responde 500 sin llamar a nada', async () => {
     delete process.env.SUPABASE_SERVICE_ROLE_KEY

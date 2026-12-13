@@ -8,6 +8,7 @@ import { PortalDocuments } from '../components/PortalDocuments'
 import { PortalSafety } from '../components/PortalSafety'
 import { RatingsPanel } from '../components/RatingsPanel'
 import { IncidentsPanel } from '../components/IncidentsPanel'
+import { ContractsPanel } from '../components/ContractsPanel'
 import { InviteBox } from '../components/InviteBox'
 import { ErrorNote, Shell } from '../components/Shell'
 import { TechnicianCard } from '../components/TechnicianCard'
@@ -15,7 +16,7 @@ import { listExternalPeople, listInvitations, revokeInvitation, setExternalMembe
 import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'comunicados' | 'trabajos' | 'mensajes' | 'documentos' | 'seguridad' | 'incidentes' | 'evaluaciones' | 'equipo'
+type Tab = 'comunicados' | 'trabajos' | 'mensajes' | 'documentos' | 'seguridad' | 'incidentes' | 'contratos' | 'evaluaciones' | 'equipo'
 const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos', work: 'trabajos' }
 
 /** Portal de la persona externa: comunicados, mensajes, documentos y, si es responsable, su equipo. */
@@ -35,7 +36,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
     ['documentos', 'Documentos'],
     ['seguridad', 'Seguridad'],
     ['incidentes', 'Incidentes'],
-    ...(isLead ? ([['evaluaciones', 'Evaluaciones'], ['equipo', 'Mi equipo']] as Array<[Tab, string]>) : []),
+    ...(isLead ? ([['contratos', 'Contratos'], ['evaluaciones', 'Evaluaciones'], ['equipo', 'Mi equipo']] as Array<[Tab, string]>) : []),
   ]
 
   return (
@@ -84,6 +85,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {tab === 'seguridad' && <PortalSafety key={`s-${m.id}`} tenantId={m.tenant.id} canWork={canWrite} />}
       {tab === 'documentos' && <PortalDocuments key={`d-${m.id}`} membership={m} />}
       {tab === 'incidentes' && <IncidentsPanel key={`i-${m.id}`} tenantId={m.tenant.id} canManage={false} canReport={canWrite} />}
+      {tab === 'contratos' && isLead && <ContractsPanel key={`c-${m.id}`} tenantId={m.tenant.id} canManage={false} companies={[m.company]} />}
       {tab === 'evaluaciones' && isLead && <RatingsPanel key={`r-${m.id}`} tenantId={m.tenant.id} canManage={false} />}
       {tab === 'equipo' && isLead && <TeamSection key={`t-${m.id}`} membership={m} />}
     </Shell>

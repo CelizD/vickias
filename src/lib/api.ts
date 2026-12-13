@@ -1179,3 +1179,85 @@ export async function setIncidentStatus(id: string, status: IncidentStatus, note
   const { error } = await db().rpc('set_incident_status', { p_incident: id, p_status: status, p_note: note })
   fail(error)
 }
+
+// ---- Contratos y órdenes de compra ----
+export interface ContractInput { companyId: string; number: string; title: string; start: string; end: string; amount: string; currency: string; notes: string }
+export interface ContractRow {
+  id: string; company_id: string; company_name: string; number: string; title: string; start_date: string; end_date: string
+  amount: number | null; currency: string; notes: string; status: 'active' | 'terminated'; days_left: number; orders: number; ordered_total: number
+}
+export interface PurchaseOrderInput { companyId: string; contractId: string; number: string; description: string; amount: string; currency: string }
+export interface PurchaseOrderRow {
+  id: string; company_id: string; company_name: string; contract_id: string | null; contract_title: string | null; number: string
+  description: string; amount: number; currency: string; issued_on: string; status: 'open' | 'fulfilled' | 'cancelled'
+}
+export const PO_STATUS_LABEL = { open: 'Abierta', fulfilled: 'Cumplida', cancelled: 'Cancelada' } as const
+
+/** Convierte el texto de un monto a número; vacío => null. Lanza si no es un monto válido. */
+export function parseAmount(text: string): number | null {
+  const t = text.trim().replace(/,/g, '')
+  if (t === '') return null
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) throw new Error('El monto debe ser un número positivo con hasta 2 decimales.')
+  return Number(t)
+}
+export function checkContract(c: ContractInput): string | null {
+  const title = c.title.trim()
+  if (title.length < 3 || title.length > 160) return 'El título debe tener entre 3 y 160 caracteres.'
+  if (!c.companyId) return 'Elige el proveedor.'
+  if (!c.start || !c.end) return 'Indica el inicio y el fin de la vigencia.'
+  if (c.end < c.start) return 'El fin de la vigencia no puede ser anterior al inicio.'
+  if (!/^[A-Za-z]{3}$/.test(c.currency)) return 'La moneda debe tener 3 letras (por ejemplo MXN).'
+  try { parseAmount(c.amount) } catch (e) { return (e as Error).message }
+  return null
+}
+export async function createContract(tenantId: string, c: ContractInput): Promise<string> {
+  const problem = checkContract(c)
+  if (problem) throw new Error(problem)
+  const { data, error } = await db().rpc('create_contract', {
+    p_tenant: tenantId, p_company: c.companyId, p_number: c.number, p_title: c.title, p_start: c.start, p_end: c.end,
+    p_amount: parseAmount(c.amount), p_currency: c.currency.toUpperCase(), p_notes: c.notes,
+  })
+  fail(error)
+  return data as string
+}
+/** Renovar = mover la fecha de fin. */
+export async function renewContract(c: ContractRow, newEnd: string): Promise<void> {
+  if (!newEnd || newEnd < c.start_date) throw new Error('La nueva fecha de fin no puede ser anterior al inicio.')
+  const { error } = await db().rpc('update_contract', {
+    p_contract: c.id, p_number: c.number, p_title: c.title, p_start: c.start_date, p_end: newEnd, p_amount: c.amount, p_notes: c.notes,
+  })
+  fail(error)
+}
+export async function setContractStatus(id: string, status: 'active' | 'terminated'): Promise<void> {
+  const { error } = await db().rpc('set_contract_status', { p_contract: id, p_status: status })
+  fail(error)
+}
+export async function listContracts(tenantId: string): Promise<ContractRow[]> {
+  const { data, error } = await db().rpc('list_contracts', { p_tenant: tenantId })
+  fail(error)
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    ...(r as unknown as ContractRow), amount: r.amount === null ? null : Number(r.amount), ordered_total: Number(r.ordered_total),
+  }))
+}
+export async function createPurchaseOrder(tenantId: string, o: PurchaseOrderInput): Promise<string> {
+  if (!o.companyId) throw new Error('Elige el proveedor.')
+  if (o.number.trim().length < 1 || o.number.trim().length > 60) throw new Error('El número de orden debe tener entre 1 y 60 caracteres.')
+  const amount = parseAmount(o.amount)
+  if (amount === null) throw new Error('Indica el monto.')
+  if (!/^[A-Za-z]{3}$/.test(o.currency)) throw new Error('La moneda debe tener 3 letras (por ejemplo MXN).')
+  const { data, error } = await db().rpc('create_purchase_order', {
+    p_tenant: tenantId, p_company: o.companyId, p_contract: o.contractId || null, p_number: o.number, p_description: o.description,
+    p_amount: amount, p_currency: o.currency.toUpperCase(), p_issued_on: null,
+  })
+  fail(error)
+  return data as string
+}
+export async function setPurchaseOrderStatus(id: string, status: 'fulfilled' | 'cancelled'): Promise<void> {
+  const { error } = await db().rpc('set_purchase_order_status', { p_order: id, p_status: status })
+  fail(error)
+}
+export async function listPurchaseOrders(tenantId: string, contractId?: string): Promise<PurchaseOrderRow[]> {
+  const { data, error } = await db().rpc('list_purchase_orders', { p_tenant: tenantId, p_contract: contractId ?? null })
+  fail(error)
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...(r as unknown as PurchaseOrderRow), amount: Number(r.amount) }))
+}

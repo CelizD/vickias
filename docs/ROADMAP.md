@@ -18,6 +18,7 @@
 
 - [x] **Fase 10 · Alertas de vencimiento de cursos:** avisos a 30 días, 7 días y vencido, para la persona y el responsable de su proveedor, generados por el cron diario (el mismo de los documentos). Usan la categoría «Documentos por vencer» de las preferencias de aviso. Límite: el aviso abre la pestaña Documentos, no Seguridad.
 - [x] **Fase 10 · Incidentes y accidentes:** el personal (admin/coordinador) y las personas del proveedor (responsable/técnico) reportan lesiones, casi accidentes, daños o eventos ambientales con gravedad; el personal recibe aviso (destacado si es alta/crítica), da seguimiento con notas y cierra con una nota de resolución (se puede reabrir). El proveedor ve solo lo suyo. Límite: sin fotos adjuntas todavía.
+- [x] **Fase 10 · Contratos y órdenes de compra:** contratos por proveedor con vigencia, monto y moneda (renovar = mover la fecha de fin; terminar/reactivar) y órdenes de compra con número único, vinculables a un contrato activo del mismo proveedor y moneda (abierta → cumplida/cancelada). Avisos a 30 días, 7 días y vencido para el personal que gestiona y el responsable del proveedor (cron diario). El lector del personal y el responsable del proveedor solo leen lo suyo. Límites: sin archivo adjunto del contrato; el monto de un contrato no limita las órdenes.
 
 ## Pendiente por definir
 Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o con cobro.
