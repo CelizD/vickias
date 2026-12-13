@@ -34,8 +34,17 @@ export const AUTH_STUB = `
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
     SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
   $$;
+  CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
+  $$;
+  CREATE TABLE auth.mfa_factors (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    factor_type text NOT NULL DEFAULT 'totp',
+    status text NOT NULL DEFAULT 'unverified'
+  );
   GRANT USAGE ON SCHEMA auth, public TO anon, authenticated, service_role;
-  GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated;
+  GRANT EXECUTE ON FUNCTION auth.uid(), auth.jwt() TO anon, authenticated;
 `
 
 export async function createDb(): Promise<PGlite> {
@@ -56,13 +65,15 @@ export async function createUser(db: PGlite, name: string): Promise<string> {
 }
 
 /** Simula una petición de Supabase: rol `authenticated` (o `anon` si userId es null). */
-export async function asUser(db: PGlite, userId: string | null) {
+export async function asUser(db: PGlite, userId: string | null, aal: 'aal1' | 'aal2' = 'aal1') {
   await db.exec('RESET ROLE')
   await db.query(`SELECT set_config('request.jwt.claim.sub', $1, false)`, [userId ?? ''])
+  await db.query(`SELECT set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ sub: userId ?? undefined, role: userId ? 'authenticated' : 'anon', aal })])
   await db.exec(userId ? 'SET ROLE authenticated' : 'SET ROLE anon')
 }
 
 export async function asSuperuser(db: PGlite) {
   await db.exec('RESET ROLE')
   await db.query(`SELECT set_config('request.jwt.claim.sub', '', false)`)
+  await db.query(`SELECT set_config('request.jwt.claims', '', false)`)
 }

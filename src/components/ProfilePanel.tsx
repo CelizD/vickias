@@ -1,3 +1,4 @@
+import { MfaSettings } from './MfaPanel'
 import type { ChangeEvent, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -324,6 +325,8 @@ function SecurityTab() {
         <Note msg={pwMsg} />
         <button className="btn" disabled={busy || !pw}>Cambiar contraseña</button>
       </form>
+
+      <MfaSettings />
 
       <h3>Sesiones</h3>
       <p className="muted">Cierra la sesión en todos tus dispositivos, también en este. Úsalo si perdiste un teléfono o crees que alguien entró a tu cuenta.</p>

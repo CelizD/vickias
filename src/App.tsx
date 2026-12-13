@@ -1,7 +1,8 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ErrorNote } from './components/Shell'
-import { loadContext } from './lib/api'
+import { MFA_REQUIRED_EVENT, getMfaState, loadContext } from './lib/api'
+import { MfaGate } from './components/MfaPanel'
 import { AuthProvider, useAuth } from './lib/auth'
 import { isSupabaseConfigured } from './lib/supabase'
 import { useAsync } from './lib/useAsync'
@@ -18,14 +19,25 @@ import { StatusPage } from './pages/StatusPage'
 function Home() {
   const { session, loading } = useAuth()
   const userId = session?.user.id
-  const ctx = useAsync(() => (userId ? loadContext(userId) : Promise.resolve(null)), [userId])
+  // El servidor decide si hace falta el código de 2FA; si no se puede consultar (migración pendiente) se sigue sin pantalla.
+  const mfa = useAsync(() => (userId ? getMfaState().catch(() => null) : Promise.resolve(null)), [userId])
+  const mfaBlocked = Boolean(mfa.data && !mfa.data.ok)
+  const ctx = useAsync(() => (userId && !mfa.loading && !mfaBlocked ? loadContext(userId) : Promise.resolve(null)), [userId, mfa.loading, mfaBlocked])
 
   useEffect(() => {
     document.title = 'QSS Communication'
   }, [])
+  // Si el servidor pide el código a mitad de sesión (por ejemplo, la empresa lo acaba de exigir), se vuelve a consultar.
+  const reloadMfa = mfa.reload
+  useEffect(() => {
+    window.addEventListener(MFA_REQUIRED_EVENT, reloadMfa)
+    return () => window.removeEventListener(MFA_REQUIRED_EVENT, reloadMfa)
+  }, [reloadMfa])
 
   if (loading) return <main className="center">Cargando…</main>
   if (!session) return <LoginPage />
+  if (mfa.loading && !mfa.data) return <main className="center">Cargando…</main>
+  if (mfa.data && !mfa.data.ok) return <MfaGate state={mfa.data} onDone={() => { mfa.reload(); ctx.reload() }} />
   if (ctx.loading && !ctx.data) return <main className="center">Cargando…</main>
   if (ctx.error) {
     return (

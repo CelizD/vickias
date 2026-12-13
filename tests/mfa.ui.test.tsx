@@ -1,0 +1,145 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const a = vi.hoisted(() => ({ listMfaFactors: vi.fn(), startMfaEnrollment: vi.fn(), verifyMfaCode: vi.fn(), cancelMfaEnrollment: vi.fn(), removeMfaFactor: vi.fn(), signOut: vi.fn() }))
+vi.mock('../src/lib/api', () => ({ MFA_REQUIRED_EVENT: 'qssc:mfa-required', ...a }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ signOut: a.signOut }) }))
+import { MfaChallenge, MfaGate, MfaSettings, MfaSetup } from '../src/components/MfaPanel'
+
+const enr = { factorId: 'f9', qr: 'data:image/svg+xml;utf-8,<svg/>', secret: 'SECRETKEY' }
+const type = (label: RegExp | string, v: string) => fireEvent.change(screen.getByLabelText(label), { target: { value: v } })
+beforeEach(() => { a.listMfaFactors.mockResolvedValue([{ id: 'f1', name: 'Mi cel' }]); a.startMfaEnrollment.mockResolvedValue(enr) })
+afterEach(() => { cleanup(); Object.values(a).forEach((f) => f.mockReset()) })
+
+describe('registro (UI)', () => {
+  it('muestra QR y clave, y confirma con el código', async () => {
+    a.verifyMfaCode.mockResolvedValue(undefined)
+    const done = vi.fn()
+    render(<MfaSetup onDone={done} />)
+    expect(await screen.findByAltText(/Código QR/)).toBeTruthy()
+    expect(screen.getByText('SECRETKEY')).toBeTruthy()
+    const btn = screen.getByRole('button', { name: 'Activar' }) as HTMLButtonElement
+    expect(btn.disabled).toBe(true)
+    type(/Código de 6/, '12a3456') // solo dígitos
+    expect((screen.getByLabelText(/Código de 6/) as HTMLInputElement).value).toBe('123456')
+    fireEvent.click(btn)
+    await waitFor(() => expect(a.verifyMfaCode).toHaveBeenCalledWith('f9', '123456'))
+    await waitFor(() => expect(done).toHaveBeenCalled())
+  })
+  it('código incorrecto: muestra el error y no termina', async () => {
+    a.verifyMfaCode.mockRejectedValue(new Error('El código no es correcto o ya venció.'))
+    const done = vi.fn()
+    render(<MfaSetup onDone={done} />)
+    await screen.findByAltText(/Código QR/)
+    type(/Código de 6/, '111111')
+    fireEvent.click(screen.getByRole('button', { name: 'Activar' }))
+    expect(await screen.findByText(/no es correcto/)).toBeTruthy()
+    expect(done).not.toHaveBeenCalled()
+    expect((screen.getByRole('button', { name: 'Activar' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+  it('si no puede iniciar, lo dice y no muestra formulario', async () => {
+    a.startMfaEnrollment.mockRejectedValue(new Error('No se pudo iniciar el registro. Intenta de nuevo.'))
+    render(<MfaSetup onDone={() => {}} />)
+    expect(await screen.findByText(/No se pudo iniciar/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Activar' })).toBeNull()
+  })
+  it('cancelar borra el intento y avisa', async () => {
+    a.cancelMfaEnrollment.mockResolvedValue(undefined)
+    const cancel = vi.fn()
+    render(<MfaSetup onDone={() => {}} onCancel={cancel} />)
+    await screen.findByAltText(/Código QR/)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(cancel).toHaveBeenCalled())
+    expect(a.cancelMfaEnrollment).toHaveBeenCalledWith('f9')
+  })
+  it('inicia el registro una sola vez, incluso en modo estricto (que monta dos veces)', async () => {
+    render(<StrictMode><MfaSetup onDone={() => {}} /></StrictMode>)
+    await screen.findByAltText(/Código QR/)
+    expect(a.startMfaEnrollment).toHaveBeenCalledTimes(1)
+  })
+})
+describe('verificación al entrar (UI)', () => {
+  it('verifica con el dispositivo registrado', async () => {
+    a.verifyMfaCode.mockResolvedValue(undefined)
+    const done = vi.fn()
+    render(<MfaChallenge onDone={done} />)
+    await screen.findByLabelText(/Código de 6/)
+    type(/Código de 6/, '654321')
+    fireEvent.click(screen.getByRole('button', { name: 'Verificar' }))
+    await waitFor(() => expect(a.verifyMfaCode).toHaveBeenCalledWith('f1', '654321'))
+    await waitFor(() => expect(done).toHaveBeenCalled())
+  })
+  it('con varios dispositivos deja elegir', async () => {
+    a.listMfaFactors.mockResolvedValue([{ id: 'f1', name: 'Cel' }, { id: 'f2', name: 'Tablet' }])
+    a.verifyMfaCode.mockResolvedValue(undefined)
+    render(<MfaChallenge onDone={() => {}} />)
+    fireEvent.change(await screen.findByLabelText('Dispositivo'), { target: { value: 'f2' } })
+    type(/Código de 6/, '000000')
+    fireEvent.click(screen.getByRole('button', { name: 'Verificar' }))
+    await waitFor(() => expect(a.verifyMfaCode).toHaveBeenCalledWith('f2', '000000'))
+  })
+  it('error de verificación y sin dispositivos', async () => {
+    a.verifyMfaCode.mockRejectedValue(new Error('El código no es correcto o ya venció.'))
+    render(<MfaChallenge onDone={() => {}} />)
+    await screen.findByLabelText(/Código de 6/)
+    type(/Código de 6/, '000000')
+    fireEvent.click(screen.getByRole('button', { name: 'Verificar' }))
+    expect(await screen.findByText(/no es correcto/)).toBeTruthy()
+    cleanup()
+    a.listMfaFactors.mockResolvedValue([])
+    render(<MfaChallenge onDone={() => {}} />)
+    expect(await screen.findByText(/No encontramos tu dispositivo/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Verificar' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+describe('pantalla de bloqueo', () => {
+  it('con factor: pide el código; sin factor: obliga a registrarlo; siempre permite salir', async () => {
+    render(<MfaGate state={{ ok: false, required: true, enrolled: true, aal: 'aal1' }} onDone={() => {}} />)
+    expect(await screen.findByRole('heading', { name: 'Verificación en dos pasos' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Salir' }))
+    expect(a.signOut).toHaveBeenCalled()
+    cleanup()
+    render(<MfaGate state={{ ok: false, required: true, enrolled: false, aal: 'aal1' }} onDone={() => {}} />)
+    expect(await screen.findByText(/Tu empresa exige/)).toBeTruthy()
+    expect(await screen.findByAltText(/Código QR/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).toBeNull() // no se puede saltar
+  })
+})
+describe('ajustes del perfil (UI)', () => {
+  it('desactivada: ofrece activar; activa y recarga la lista', async () => {
+    a.listMfaFactors.mockResolvedValueOnce([]).mockResolvedValue([{ id: 'f9', name: 'Nueva' }])
+    a.verifyMfaCode.mockResolvedValue(undefined)
+    render(<MfaSettings />)
+    expect(await screen.findByText('Está desactivada.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Activar' }))
+    await screen.findByAltText(/Código QR/)
+    type(/Código de 6/, '123456')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Activar' })[0])
+    expect(await screen.findByText('Nueva')).toBeTruthy()
+  })
+  it('lista dispositivos y permite quitar uno, avisando a la app', async () => {
+    a.removeMfaFactor.mockResolvedValue(undefined)
+    const seen = vi.fn()
+    window.addEventListener('qssc:mfa-required', seen)
+    render(<MfaSettings />)
+    expect(await screen.findByText('Mi cel')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Agregar otro dispositivo' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }))
+    await waitFor(() => expect(a.removeMfaFactor).toHaveBeenCalledWith('f1'))
+    await waitFor(() => expect(seen).toHaveBeenCalled())
+    window.removeEventListener('qssc:mfa-required', seen)
+  })
+  it('si no se puede quitar, muestra el error y no avisa', async () => {
+    a.removeMfaFactor.mockRejectedValue(new Error('No se pudo quitar. Verifica tu código primero e intenta de nuevo.'))
+    const seen = vi.fn()
+    window.addEventListener('qssc:mfa-required', seen)
+    render(<MfaSettings />)
+    await screen.findByText('Mi cel')
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar' }))
+    expect(await screen.findByText(/No se pudo quitar/)).toBeTruthy()
+    expect(seen).not.toHaveBeenCalled()
+    window.removeEventListener('qssc:mfa-required', seen)
+  })
+})

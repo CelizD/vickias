@@ -9,7 +9,8 @@
 6. **Push:** claves VAPID; probar en un Android y en un iPhone con la app instalada.
 7. **QSS real:** conectar una empresa de prueba y validar el formato de la lista de OT y los permisos de la clave API.
 8. **Legal:** las páginas `/privacidad` y `/terminos` existen como BORRADOR: llena `VITE_LEGAL_ENTITY`, `VITE_LEGAL_ADDRESS` y `VITE_LEGAL_EMAIL` en Vercel, y que un abogado revise y complete los textos marcados con `[…]` antes de abrir al público (el botón «Descargar mis datos» ya existe). Definir quién es responsable del tratamiento de los datos de los técnicos externos (la empresa contratante).
-9. **Prueba en campo:** un técnico real, sin señal, con fotos y firma (ver «Sin conexión» en ARCHITECTURE).
+9. **Verificación en dos pasos (2FA):** en Supabase → *Authentication → Sign In / Providers → Multi-Factor* debe estar activo **TOTP** (inscripción y verificación). La migración 19 intenta activar el control en el servidor (`pgrst.db_pre_request`); confirma con la consulta 6 de `supabase/verificar.sql` y, si sale vacía, ejecuta la línea que ahí se indica. Sin ese control, el bloqueo solo llega a lo que protegen las políticas de acceso. **Recuperación:** TOTP no tiene códigos de respaldo; si alguien pierde su teléfono, un operador borra su factor en Supabase → *Authentication → Users → (persona) → Factors*; la persona entra con su contraseña y registra uno nuevo. Pide que cada administrador registre dos dispositivos. **Emergencia** (si el control bloquea a todos por error): `alter role authenticator reset pgrst.db_pre_request; notify pgrst, 'reload config';`.
+10. **Prueba en campo:** un técnico real, sin señal, con fotos y firma (ver «Sin conexión» en ARCHITECTURE).
 
 ## Qué protege la app (resumen)
 - Aislamiento por empresa con RLS forzada; escrituras solo por funciones; claves de servicio solo en servidor.

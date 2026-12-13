@@ -49,8 +49,14 @@ function db() {
   return supabase
 }
 
+export const MFA_REQUIRED_EVENT = 'qssc:mfa-required'
+
 function fail(error: { message: string } | null): void {
-  if (error) throw new Error(error.message)
+  if (error) {
+    // Si el servidor pide verificación en dos pasos a mitad de sesión, la app muestra la pantalla del código.
+    if (/verificación en dos pasos/i.test(error.message) && typeof window !== 'undefined') window.dispatchEvent(new Event(MFA_REQUIRED_EVENT))
+    throw new Error(error.message)
+  }
 }
 
 type Profile = { id: string; full_name: string; email: string }
@@ -1337,4 +1343,58 @@ export async function listInvoices(tenantId: string, status?: string): Promise<I
   const { data, error } = await db().rpc('list_invoices', { p_tenant: tenantId, p_status: status ?? null })
   fail(error)
   return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...(r as unknown as InvoiceRow), amount: Number(r.amount) }))
+}
+
+
+// ---- Verificación en dos pasos (TOTP) ----
+export interface MfaState { ok: boolean; required: boolean; enrolled: boolean; aal: string }
+export interface MfaFactor { id: string; name: string }
+export interface MfaEnrollment { factorId: string; qr: string; secret: string }
+export interface Tenant2faStatus { required: boolean; staff_total: number; staff_enrolled: number; externals_total: number; externals_enrolled: number }
+
+export function checkTotpCode(code: string): string | null {
+  return /^\d{6}$/.test(code.trim()) ? null : 'El código tiene 6 dígitos.'
+}
+/** Estado de la sesión frente a la exigencia de 2FA (lo decide el servidor). */
+export async function getMfaState(): Promise<MfaState> {
+  const { data, error } = await db().rpc('my_mfa_state')
+  fail(error)
+  return data as MfaState
+}
+export async function listMfaFactors(): Promise<MfaFactor[]> {
+  const { data, error } = await db().auth.mfa.listFactors()
+  if (error) throw new Error('No se pudieron consultar tus factores.')
+  return (data?.totp ?? []).map((f) => ({ id: f.id, name: f.friendly_name ?? 'Aplicación de autenticación' }))
+}
+/** Empieza a registrar una app de autenticación; borra intentos abandonados antes para no chocar con ellos. */
+export async function startMfaEnrollment(): Promise<MfaEnrollment> {
+  const list = await db().auth.mfa.listFactors()
+  if (list.error) throw new Error('No se pudieron consultar tus factores.')
+  for (const f of list.data?.all ?? []) if (f.factor_type === 'totp' && f.status === 'unverified') await db().auth.mfa.unenroll({ factorId: f.id })
+  const { data, error } = await db().auth.mfa.enroll({ factorType: 'totp', friendlyName: `App ${new Date().toISOString().slice(0, 16).replace('T', ' ')}` })
+  if (error || !data) throw new Error('No se pudo iniciar el registro. Intenta de nuevo.')
+  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret }
+}
+/** Confirma el registro o responde el reto de inicio de sesión con el mismo paso: reto + verificación. */
+export async function verifyMfaCode(factorId: string, code: string): Promise<void> {
+  const problem = checkTotpCode(code)
+  if (problem) throw new Error(problem)
+  const { error } = await db().auth.mfa.challengeAndVerify({ factorId, code: code.trim() })
+  if (error) throw new Error('El código no es correcto o ya venció. Revisa la hora de tu teléfono e intenta con el siguiente.')
+}
+export async function cancelMfaEnrollment(factorId: string): Promise<void> {
+  await db().auth.mfa.unenroll({ factorId })
+}
+export async function removeMfaFactor(factorId: string): Promise<void> {
+  const { error } = await db().auth.mfa.unenroll({ factorId })
+  if (error) throw new Error('No se pudo quitar. Verifica tu código primero e intenta de nuevo.')
+}
+export async function tenant2faStatus(tenantId: string): Promise<Tenant2faStatus> {
+  const { data, error } = await db().rpc('tenant_2fa_status', { p_tenant: tenantId })
+  fail(error)
+  return data as Tenant2faStatus
+}
+export async function setTenant2faRequired(tenantId: string, required: boolean): Promise<void> {
+  const { error } = await db().rpc('set_tenant_2fa_required', { p_tenant: tenantId, p_required: required })
+  fail(error)
 }

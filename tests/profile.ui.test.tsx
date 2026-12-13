@@ -7,9 +7,9 @@ const a = vi.hoisted(() => ({
   getMyProfile: vi.fn(), updateMyProfile: vi.fn(), uploadAvatar: vi.fn(), removeAvatar: vi.fn(), avatarUrl: vi.fn(), loadContext: vi.fn(),
   getNotificationPrefs: vi.fn(), setNotificationPrefs: vi.fn(),
   changePassword: vi.fn(), signOutEverywhere: vi.fn(), requestAccountDeletion: vi.fn(), cancelAccountDeletion: vi.fn(), myDeletionRequest: vi.fn(),
-  signOutSpy: vi.fn(),
+  signOutSpy: vi.fn(), listMfaFactors: vi.fn(), startMfaEnrollment: vi.fn(), verifyMfaCode: vi.fn(), cancelMfaEnrollment: vi.fn(), removeMfaFactor: vi.fn(),
 }))
-vi.mock('../src/lib/api', () => ({ exportMyData: vi.fn(), PASSWORD_MIN: 10, MAX_SKILLS: 10, MAX_SKILL_LENGTH: 40,
+vi.mock('../src/lib/api', () => ({ MFA_REQUIRED_EVENT: 'qssc:mfa-required', exportMyData: vi.fn(), PASSWORD_MIN: 10, MAX_SKILLS: 10, MAX_SKILL_LENGTH: 40,
   NOTIFICATION_KINDS: [{ value: 'message', label: 'Mensajes' }, { value: 'announcement', label: 'Comunicados' }, { value: 'document_review', label: 'Revisión de documentos' }, { value: 'document_alert', label: 'Documentos por vencer' }, { value: 'work', label: 'Trabajos' }],
   ...a }))
 vi.mock('../src/lib/auth', () => ({
@@ -19,6 +19,7 @@ vi.mock('../src/lib/auth', () => ({
 const profile = { id: 'me', email: 'yo@example.com', fullName: 'Ana', phone: '555', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '777', avatarPath: '', skills: ['Soldadura', 'Electricidad'], yearsExperience: 8 }
 
 beforeEach(() => {
+  a.listMfaFactors.mockResolvedValue([])
   a.getMyProfile.mockResolvedValue(profile)
   a.avatarUrl.mockResolvedValue(null)
   a.loadContext.mockResolvedValue({ tenants: [], externals: [] })
