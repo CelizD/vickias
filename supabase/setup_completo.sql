@@ -1,0 +1,3741 @@
+-- QSS Communication: instalación completa (migraciones 1 a 10 en orden).
+-- Pégalo ENTERO en Supabase → SQL Editor → New query → Run, en un proyecto NUEVO y vacío.
+-- Si ya aplicaste migraciones con la CLI (supabase db push), NO lo ejecutes: volvería a crear lo existente.
+
+-- ===== 20261213000001_base_tenants_rls.sql =====
+-- QSS Communication · Fase 0: esquema base multi-empresa con RLS.
+-- Requiere el esquema `auth` de Supabase (auth.users, auth.uid()).
+
+-- ---------------------------------------------------------------------------
+-- Tablas
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.profiles (
+  id          uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email       text NOT NULL DEFAULT '',
+  full_name   text NOT NULL DEFAULT '',
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.tenants (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name        text NOT NULL CHECK (char_length(name) BETWEEN 2 AND 120),
+  slug        text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$'),
+  status      text NOT NULL DEFAULT 'active' CHECK (status IN ('trial', 'active', 'past_due', 'suspended', 'cancelled')),
+  created_by  uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Equipo de la empresa cliente (admin, coordinador, solo lectura).
+CREATE TABLE public.tenant_members (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  role        text NOT NULL CHECK (role IN ('admin', 'coordinator', 'viewer')),
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, user_id)
+);
+CREATE INDEX idx_tenant_members_user ON public.tenant_members(user_id);
+
+-- Bitácora inmutable: solo se inserta y se lee; nunca se edita ni se borra.
+CREATE TABLE public.audit_logs (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  actor_id    uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  action      text NOT NULL,
+  entity_type text NOT NULL DEFAULT '',
+  entity_id   text NOT NULL DEFAULT '',
+  details     jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_audit_logs_tenant ON public.audit_logs(tenant_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Funciones auxiliares (SECURITY DEFINER para evitar recursión en las políticas)
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.is_tenant_member(p_tenant uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.tenant_members
+    WHERE tenant_id = p_tenant AND user_id = auth.uid()
+  );
+$$;
+
+CREATE FUNCTION public.has_tenant_role(p_tenant uuid, p_roles text[])
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.tenant_members
+    WHERE tenant_id = p_tenant AND user_id = auth.uid() AND role = ANY (p_roles)
+  );
+$$;
+
+-- Alta de empresa: crea el tenant y deja al creador como admin, con bitácora.
+CREATE FUNCTION public.create_tenant(p_name text, p_slug text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_user   uuid := auth.uid();
+  v_tenant uuid;
+BEGIN
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'Autenticación requerida' USING ERRCODE = '28000';
+  END IF;
+  INSERT INTO public.tenants (name, slug, created_by)
+  VALUES (trim(p_name), lower(trim(p_slug)), v_user)
+  RETURNING id INTO v_tenant;
+  INSERT INTO public.tenant_members (tenant_id, user_id, role) VALUES (v_tenant, v_user, 'admin');
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id)
+  VALUES (v_tenant, v_user, 'tenant.created', 'tenant', v_tenant::text);
+  RETURN v_tenant;
+END;
+$$;
+
+-- Crea el perfil al registrarse un usuario en auth.users.
+CREATE FUNCTION public.handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  INSERT INTO public.profiles (id, email, full_name)
+  VALUES (NEW.id, COALESCE(NEW.email, ''), COALESCE(NEW.raw_user_meta_data ->> 'full_name', ''))
+  ON CONFLICT (id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- Nunca dejar una empresa sin administrador.
+CREATE FUNCTION public.protect_last_admin()
+RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.role = 'admin'
+     AND (TG_OP = 'DELETE' OR NEW.role <> 'admin')
+     AND NOT EXISTS (
+       SELECT 1 FROM public.tenant_members
+       WHERE tenant_id = OLD.tenant_id AND role = 'admin' AND id <> OLD.id
+     )
+     AND EXISTS (SELECT 1 FROM public.tenants WHERE id = OLD.tenant_id) THEN
+    RAISE EXCEPTION 'La empresa debe conservar al menos un administrador' USING ERRCODE = '23514';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+CREATE TRIGGER trg_protect_last_admin BEFORE UPDATE OR DELETE ON public.tenant_members
+  FOR EACH ROW EXECUTE FUNCTION public.protect_last_admin();
+
+CREATE FUNCTION public.touch_updated_at()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN NEW.updated_at = now(); RETURN NEW; END;
+$$;
+CREATE TRIGGER trg_profiles_touch BEFORE UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+CREATE TRIGGER trg_tenants_touch  BEFORE UPDATE ON public.tenants  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Row Level Security (deny-by-default)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.profiles       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tenants        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tenant_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.profiles       FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.tenants        FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.tenant_members FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs     FORCE ROW LEVEL SECURITY;
+
+-- profiles: el propio usuario y quienes comparten empresa con él.
+CREATE POLICY profiles_select ON public.profiles FOR SELECT TO authenticated USING (
+  id = auth.uid()
+  OR EXISTS (
+    SELECT 1 FROM public.tenant_members mine
+    JOIN public.tenant_members theirs ON theirs.tenant_id = mine.tenant_id
+    WHERE mine.user_id = auth.uid() AND theirs.user_id = profiles.id
+  )
+);
+CREATE POLICY profiles_update_own ON public.profiles FOR UPDATE TO authenticated
+  USING (id = auth.uid()) WITH CHECK (id = auth.uid());
+
+-- tenants: lo ve cualquier miembro; solo un admin lo edita. El alta va por create_tenant().
+CREATE POLICY tenants_select ON public.tenants FOR SELECT TO authenticated
+  USING (public.is_tenant_member(id));
+CREATE POLICY tenants_update ON public.tenants FOR UPDATE TO authenticated
+  USING (public.has_tenant_role(id, ARRAY['admin']))
+  WITH CHECK (public.has_tenant_role(id, ARRAY['admin']));
+
+-- tenant_members: lo ven los miembros de la misma empresa; solo un admin lo gestiona.
+CREATE POLICY members_select ON public.tenant_members FOR SELECT TO authenticated
+  USING (public.is_tenant_member(tenant_id));
+CREATE POLICY members_insert ON public.tenant_members FOR INSERT TO authenticated
+  WITH CHECK (public.has_tenant_role(tenant_id, ARRAY['admin']));
+CREATE POLICY members_update ON public.tenant_members FOR UPDATE TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin']))
+  WITH CHECK (public.has_tenant_role(tenant_id, ARRAY['admin']));
+CREATE POLICY members_delete ON public.tenant_members FOR DELETE TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin']));
+
+-- audit_logs: lectura solo para admin; inserción propia de un miembro; sin UPDATE ni DELETE.
+CREATE POLICY audit_select ON public.audit_logs FOR SELECT TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin']));
+CREATE POLICY audit_insert ON public.audit_logs FOR INSERT TO authenticated
+  WITH CHECK (public.is_tenant_member(tenant_id) AND actor_id = auth.uid());
+
+-- ---------------------------------------------------------------------------
+-- Privilegios: nada para anon; lo mínimo para authenticated.
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON public.profiles, public.tenants, public.tenant_members, public.audit_logs FROM PUBLIC, anon;
+GRANT SELECT, UPDATE ON public.profiles TO authenticated;
+GRANT SELECT, UPDATE ON public.tenants TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.tenant_members TO authenticated;
+GRANT SELECT, INSERT ON public.audit_logs TO authenticated;
+
+REVOKE ALL ON FUNCTION public.create_tenant(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_tenant(text, text) TO authenticated;
+
+-- ===== 20261213000002_externals_and_invitations.sql =====
+-- QSS Communication · Fase 1: empresas externas, sus técnicos e invitaciones.
+
+CREATE TABLE public.external_companies (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id      uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  name           text NOT NULL CHECK (char_length(name) BETWEEN 2 AND 160),
+  kind           text NOT NULL DEFAULT 'supplier' CHECK (kind IN ('supplier', 'contractor', 'technician', 'mechanic')),
+  tax_id         text NOT NULL DEFAULT '',
+  contact_name   text NOT NULL DEFAULT '',
+  contact_email  text NOT NULL DEFAULT '',
+  contact_phone  text NOT NULL DEFAULT '',
+  notes          text NOT NULL DEFAULT '',
+  status         text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+  created_by     uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, name)
+);
+ALTER TABLE public.external_companies ALTER COLUMN created_by SET DEFAULT auth.uid();
+CREATE INDEX idx_external_companies_tenant ON public.external_companies(tenant_id);
+
+-- Personas externas con cuenta (se crean al aceptar una invitación).
+CREATE TABLE public.external_members (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  external_company_id  uuid NOT NULL REFERENCES public.external_companies(id) ON DELETE CASCADE,
+  user_id              uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  role                 text NOT NULL CHECK (role IN ('ext_admin', 'ext_technician', 'ext_viewer')),
+  status               text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (external_company_id, user_id)
+);
+CREATE INDEX idx_external_members_user ON public.external_members(user_id);
+CREATE INDEX idx_external_members_tenant ON public.external_members(tenant_id);
+
+CREATE TABLE public.invitations (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  kind                 text NOT NULL CHECK (kind IN ('member', 'external')),
+  role                 text NOT NULL,
+  external_company_id  uuid REFERENCES public.external_companies(id) ON DELETE CASCADE,
+  email                text NOT NULL CHECK (email = lower(email) AND position('@' IN email) > 1),
+  token_hash           text NOT NULL UNIQUE,
+  expires_at           timestamptz NOT NULL,
+  accepted_at          timestamptz,
+  accepted_by          uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  revoked_at           timestamptz,
+  created_by           uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  CHECK (
+    (kind = 'member'   AND external_company_id IS NULL AND role IN ('admin', 'coordinator', 'viewer')) OR
+    (kind = 'external' AND external_company_id IS NOT NULL AND role IN ('ext_admin', 'ext_technician', 'ext_viewer'))
+  )
+);
+CREATE INDEX idx_invitations_tenant ON public.invitations(tenant_id, created_at DESC);
+
+CREATE TRIGGER trg_external_companies_touch BEFORE UPDATE ON public.external_companies
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Funciones auxiliares
+-- ---------------------------------------------------------------------------
+-- Rol externo activo del usuario actual en una empresa externa (NULL si no aplica o está suspendida/deshabilitado).
+CREATE FUNCTION public.external_role(p_company uuid)
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT m.role FROM public.external_members m
+  JOIN public.external_companies c ON c.id = m.external_company_id
+  WHERE m.external_company_id = p_company AND m.user_id = auth.uid()
+    AND m.status = 'active' AND c.status = 'active'
+  LIMIT 1;
+$$;
+
+CREATE FUNCTION public.is_external_of_tenant(p_tenant uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.external_members m
+    JOIN public.external_companies c ON c.id = m.external_company_id
+    WHERE m.tenant_id = p_tenant AND m.user_id = auth.uid()
+      AND m.status = 'active' AND c.status = 'active'
+  );
+$$;
+
+CREATE FUNCTION public.hash_invitation_token(p_token text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Invitaciones (todas las escrituras pasan por funciones que validan permisos)
+-- ---------------------------------------------------------------------------
+-- Devuelve el token en claro UNA sola vez; en base de datos solo se guarda su hash.
+CREATE FUNCTION public.create_invitation(
+  p_tenant uuid, p_kind text, p_role text, p_email text, p_company uuid DEFAULT NULL
+) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_user   uuid := auth.uid();
+  v_email  text := lower(trim(p_email));
+  v_token  text;
+  v_id     uuid;
+  v_staff  boolean;
+BEGIN
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'Autenticación requerida' USING ERRCODE = '28000';
+  END IF;
+  IF v_email IS NULL OR position('@' IN v_email) < 2 THEN
+    RAISE EXCEPTION 'Correo inválido' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_kind = 'member' THEN
+    IF NOT public.has_tenant_role(p_tenant, ARRAY['admin']) THEN
+      RAISE EXCEPTION 'Solo un administrador puede invitar al equipo' USING ERRCODE = '42501';
+    END IF;
+    IF p_company IS NOT NULL OR p_role NOT IN ('admin', 'coordinator', 'viewer') THEN
+      RAISE EXCEPTION 'Rol inválido para el equipo' USING ERRCODE = '22023';
+    END IF;
+  ELSIF p_kind = 'external' THEN
+    IF p_company IS NULL OR p_role NOT IN ('ext_admin', 'ext_technician', 'ext_viewer') THEN
+      RAISE EXCEPTION 'Datos de invitación externa inválidos' USING ERRCODE = '22023';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.external_companies WHERE id = p_company AND tenant_id = p_tenant) THEN
+      RAISE EXCEPTION 'La empresa externa no pertenece a esta empresa' USING ERRCODE = '42501';
+    END IF;
+    v_staff := public.has_tenant_role(p_tenant, ARRAY['admin', 'coordinator']);
+    IF NOT v_staff THEN
+      -- Un responsable externo solo puede sumar técnicos o lectores a su propia empresa.
+      IF public.external_role(p_company) IS DISTINCT FROM 'ext_admin' OR p_role = 'ext_admin' THEN
+        RAISE EXCEPTION 'No tienes permiso para esta invitación' USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'Tipo de invitación inválido' USING ERRCODE = '22023';
+  END IF;
+
+  -- Una sola invitación vigente por destinatario y destino.
+  UPDATE public.invitations SET revoked_at = now()
+  WHERE tenant_id = p_tenant AND email = v_email AND kind = p_kind
+    AND external_company_id IS NOT DISTINCT FROM p_company
+    AND accepted_at IS NULL AND revoked_at IS NULL;
+
+  v_token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  INSERT INTO public.invitations (tenant_id, kind, role, external_company_id, email, token_hash, expires_at, created_by)
+  VALUES (p_tenant, p_kind, p_role, p_company, v_email, public.hash_invitation_token(v_token), now() + interval '7 days', v_user)
+  RETURNING id INTO v_id;
+
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (p_tenant, v_user, 'invitation.created', 'invitation', v_id::text,
+          jsonb_build_object('kind', p_kind, 'role', p_role, 'email', v_email, 'company', p_company));
+  RETURN v_token;
+END;
+$$;
+
+CREATE FUNCTION public.revoke_invitation(p_invitation uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_inv public.invitations%ROWTYPE;
+BEGIN
+  SELECT * INTO v_inv FROM public.invitations WHERE id = p_invitation;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Invitación no encontrada' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT (
+    public.has_tenant_role(v_inv.tenant_id, ARRAY['admin', 'coordinator'])
+    OR (v_inv.external_company_id IS NOT NULL AND public.external_role(v_inv.external_company_id) = 'ext_admin')
+  ) THEN
+    RAISE EXCEPTION 'Sin permiso' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.invitations SET revoked_at = now() WHERE id = p_invitation AND accepted_at IS NULL AND revoked_at IS NULL;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id)
+  VALUES (v_inv.tenant_id, auth.uid(), 'invitation.revoked', 'invitation', p_invitation::text);
+END;
+$$;
+
+-- Vista previa para la pantalla de invitación (antes de iniciar sesión). Solo con el token en mano.
+CREATE FUNCTION public.invitation_preview(p_token text)
+RETURNS TABLE (tenant_name text, kind text, role text, company_name text, email text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT t.name, i.kind, i.role, c.name, i.email
+  FROM public.invitations i
+  JOIN public.tenants t ON t.id = i.tenant_id
+  LEFT JOIN public.external_companies c ON c.id = i.external_company_id
+  WHERE i.token_hash = public.hash_invitation_token(p_token)
+    AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now();
+$$;
+
+CREATE FUNCTION public.accept_invitation(p_token text)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_user  uuid := auth.uid();
+  v_email text;
+  v_inv   public.invitations%ROWTYPE;
+BEGIN
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'Autenticación requerida' USING ERRCODE = '28000';
+  END IF;
+
+  SELECT * INTO v_inv FROM public.invitations
+  WHERE token_hash = public.hash_invitation_token(p_token)
+    AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Invitación inválida o vencida' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT lower(email) INTO v_email FROM auth.users WHERE id = v_user;
+  IF v_email IS DISTINCT FROM v_inv.email THEN
+    RAISE EXCEPTION 'Esta invitación es para otro correo' USING ERRCODE = '42501';
+  END IF;
+
+  IF v_inv.kind = 'member' THEN
+    INSERT INTO public.tenant_members (tenant_id, user_id, role)
+    VALUES (v_inv.tenant_id, v_user, v_inv.role)
+    ON CONFLICT (tenant_id, user_id) DO NOTHING;
+  ELSE
+    INSERT INTO public.external_members (tenant_id, external_company_id, user_id, role)
+    VALUES (v_inv.tenant_id, v_inv.external_company_id, v_user, v_inv.role)
+    ON CONFLICT (external_company_id, user_id) DO UPDATE SET role = EXCLUDED.role, status = 'active';
+  END IF;
+
+  UPDATE public.invitations SET accepted_at = now(), accepted_by = v_user WHERE id = v_inv.id;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (v_inv.tenant_id, v_user, 'invitation.accepted', 'invitation', v_inv.id::text,
+          jsonb_build_object('kind', v_inv.kind, 'role', v_inv.role));
+  RETURN jsonb_build_object('tenant_id', v_inv.tenant_id, 'kind', v_inv.kind, 'role', v_inv.role,
+                            'external_company_id', v_inv.external_company_id);
+END;
+$$;
+
+-- Activar o deshabilitar a una persona externa. Personal de la empresa: cualquiera.
+-- Responsable externo: solo técnicos y lectores de su propia empresa (no a otros responsables ni a sí mismo).
+CREATE FUNCTION public.set_external_member_status(p_member uuid, p_status text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_m public.external_members%ROWTYPE;
+BEGIN
+  IF p_status NOT IN ('active', 'disabled') THEN
+    RAISE EXCEPTION 'Estado inválido' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_m FROM public.external_members WHERE id = p_member;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Persona no encontrada' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.has_tenant_role(v_m.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    IF public.external_role(v_m.external_company_id) IS DISTINCT FROM 'ext_admin'
+       OR v_m.role = 'ext_admin' OR v_m.user_id = auth.uid() THEN
+      RAISE EXCEPTION 'Sin permiso' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+  UPDATE public.external_members SET status = p_status WHERE id = p_member;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (v_m.tenant_id, auth.uid(), 'external_member.' || p_status, 'external_member', p_member::text, '{}'::jsonb);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.external_companies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.external_members   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.invitations        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.external_companies FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.external_members   FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.invitations        FORCE ROW LEVEL SECURITY;
+
+-- Los externos activos pueden ver el nombre de la empresa cliente para la que trabajan.
+DROP POLICY tenants_select ON public.tenants;
+CREATE POLICY tenants_select ON public.tenants FOR SELECT TO authenticated
+  USING (public.is_tenant_member(id) OR public.is_external_of_tenant(id));
+
+CREATE POLICY ext_companies_select ON public.external_companies FOR SELECT TO authenticated
+  USING (public.is_tenant_member(tenant_id) OR public.external_role(id) IS NOT NULL);
+CREATE POLICY ext_companies_insert ON public.external_companies FOR INSERT TO authenticated
+  WITH CHECK (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']) AND created_by = auth.uid());
+CREATE POLICY ext_companies_update ON public.external_companies FOR UPDATE TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']))
+  WITH CHECK (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']));
+CREATE POLICY ext_companies_delete ON public.external_companies FOR DELETE TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin']));
+
+CREATE POLICY ext_members_select ON public.external_members FOR SELECT TO authenticated
+  USING (
+    public.is_tenant_member(tenant_id)
+    OR user_id = auth.uid()
+    OR public.external_role(external_company_id) = 'ext_admin'
+  );
+CREATE POLICY ext_members_update ON public.external_members FOR UPDATE TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']))
+  WITH CHECK (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']));
+CREATE POLICY ext_members_delete ON public.external_members FOR DELETE TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']));
+
+CREATE POLICY invitations_select ON public.invitations FOR SELECT TO authenticated
+  USING (
+    public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator'])
+    OR (external_company_id IS NOT NULL AND public.external_role(external_company_id) = 'ext_admin')
+  );
+
+-- El personal de la empresa ve el perfil de las personas externas de sus empresas externas,
+-- y un responsable externo ve el de su propio equipo.
+CREATE POLICY profiles_select_externals ON public.profiles FOR SELECT TO authenticated
+  USING (EXISTS (
+    SELECT 1 FROM public.external_members em
+    WHERE em.user_id = profiles.id
+      AND (public.is_tenant_member(em.tenant_id) OR public.external_role(em.external_company_id) = 'ext_admin')
+  ));
+
+-- ---------------------------------------------------------------------------
+-- Privilegios
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON public.external_companies, public.external_members, public.invitations FROM PUBLIC, anon;
+GRANT SELECT, INSERT, DELETE ON public.external_companies TO authenticated;
+GRANT UPDATE (name, kind, tax_id, contact_name, contact_email, contact_phone, notes, status) ON public.external_companies TO authenticated;
+GRANT SELECT, DELETE ON public.external_members TO authenticated;
+GRANT UPDATE (role, status) ON public.external_members TO authenticated;
+-- El hash del token no se expone nunca al cliente.
+GRANT SELECT (id, tenant_id, kind, role, external_company_id, email, expires_at, accepted_at, revoked_at, created_at)
+  ON public.invitations TO authenticated;
+
+REVOKE ALL ON FUNCTION public.hash_invitation_token(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.external_role(uuid), public.is_external_of_tenant(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.external_role(uuid), public.is_external_of_tenant(uuid) TO authenticated;
+
+REVOKE ALL ON FUNCTION
+  public.create_invitation(uuid, text, text, text, uuid),
+  public.revoke_invitation(uuid),
+  public.accept_invitation(text),
+  public.set_external_member_status(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION
+  public.create_invitation(uuid, text, text, text, uuid),
+  public.revoke_invitation(uuid),
+  public.accept_invitation(text),
+  public.set_external_member_status(uuid, text) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.invitation_preview(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.invitation_preview(text) TO anon, authenticated;
+
+-- ===== 20261213000003_documents_compliance.sql =====
+-- QSS Communication · Fase 2: documentos con vencimiento, requisitos, revisión, cumplimiento y alertas.
+
+-- ---------------------------------------------------------------------------
+-- Tablas
+-- ---------------------------------------------------------------------------
+-- Catálogo de documentos que pide cada empresa cliente (seguro, IMSS, certificación, etc.).
+CREATE TABLE public.document_types (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  name            text NOT NULL CHECK (char_length(name) BETWEEN 2 AND 120),
+  description     text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
+  scope           text NOT NULL CHECK (scope IN ('company', 'person')),
+  requires_expiry boolean NOT NULL DEFAULT true,
+  required        boolean NOT NULL DEFAULT true,
+  -- Tipos de empresa externa a los que aplica; vacío = todos.
+  applies_to      text[] NOT NULL DEFAULT '{}' CHECK (applies_to <@ ARRAY['supplier', 'contractor', 'technician', 'mechanic']),
+  active          boolean NOT NULL DEFAULT true,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, name)
+);
+
+-- Cada carga es una fila nueva: se conserva el historial. Vigente = la última aprobada.
+CREATE TABLE public.external_documents (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  external_company_id  uuid NOT NULL REFERENCES public.external_companies(id) ON DELETE CASCADE,
+  member_id            uuid REFERENCES public.external_members(id) ON DELETE CASCADE,
+  document_type_id     uuid NOT NULL REFERENCES public.document_types(id) ON DELETE RESTRICT,
+  file_path            text NOT NULL UNIQUE,
+  file_name            text NOT NULL,
+  mime_type            text NOT NULL,
+  size_bytes           bigint NOT NULL CHECK (size_bytes BETWEEN 1 AND 10485760),
+  issued_on            date,
+  expires_on           date,
+  status               text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  review_note          text NOT NULL DEFAULT '',
+  reviewed_by          uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  reviewed_at          timestamptz,
+  uploaded_by          uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_external_documents_slot ON public.external_documents(external_company_id, document_type_id, member_id, created_at DESC);
+CREATE INDEX idx_external_documents_tenant_status ON public.external_documents(tenant_id, status);
+
+-- Avisos de vencimiento generados por el cron diario (la Fase 3 los envía por correo).
+CREATE TABLE public.document_alerts (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  external_company_id  uuid NOT NULL REFERENCES public.external_companies(id) ON DELETE CASCADE,
+  document_id          uuid NOT NULL REFERENCES public.external_documents(id) ON DELETE CASCADE,
+  kind                 text NOT NULL CHECK (kind IN ('d30', 'd15', 'd7', 'expired')),
+  notified_at          timestamptz,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (document_id, kind)
+);
+CREATE INDEX idx_document_alerts_tenant ON public.document_alerts(tenant_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Almacenamiento (bucket privado, solo PDF / JPG / PNG hasta 10 MB)
+-- ---------------------------------------------------------------------------
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('documents', 'documents', false, 10485760, ARRAY['application/pdf', 'image/jpeg', 'image/png'])
+ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 10485760,
+  allowed_mime_types = ARRAY['application/pdf', 'image/jpeg', 'image/png'];
+
+-- ¿Puede quien llama SUBIR a esta ruta? Formato obligatorio: <tenant>/<empresa externa>/<archivo>.
+CREATE FUNCTION public.can_upload_document_path(p_name text)
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_parts   text[] := string_to_array(p_name, '/');
+  v_tenant  uuid;
+  v_company uuid;
+BEGIN
+  IF array_length(v_parts, 1) IS DISTINCT FROM 3
+     OR v_parts[1] !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR v_parts[2] !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR v_parts[3] !~ '^[A-Za-z0-9._-]{1,200}$' THEN
+    RETURN false;
+  END IF;
+  v_tenant := v_parts[1]::uuid;
+  v_company := v_parts[2]::uuid;
+  IF NOT EXISTS (SELECT 1 FROM public.external_companies WHERE id = v_company AND tenant_id = v_tenant AND status = 'active') THEN
+    RETURN false;
+  END IF;
+  RETURN public.has_tenant_role(v_tenant, ARRAY['admin', 'coordinator'])
+      OR public.external_role(v_company) IN ('ext_admin', 'ext_technician');
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- RLS de las tablas
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.document_types      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.external_documents  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.document_alerts     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.document_types      FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.external_documents  FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.document_alerts     FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY doc_types_select ON public.document_types FOR SELECT TO authenticated
+  USING (public.is_tenant_member(tenant_id) OR public.is_external_of_tenant(tenant_id));
+CREATE POLICY doc_types_insert ON public.document_types FOR INSERT TO authenticated
+  WITH CHECK (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']));
+CREATE POLICY doc_types_update ON public.document_types FOR UPDATE TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']))
+  WITH CHECK (public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator']));
+
+-- Personal: todo. Responsable externo: todo de su empresa. Técnico o lector: lo de la empresa y lo suyo.
+CREATE POLICY ext_docs_select ON public.external_documents FOR SELECT TO authenticated
+  USING (
+    public.is_tenant_member(tenant_id)
+    OR public.external_role(external_company_id) = 'ext_admin'
+    OR (
+      public.external_role(external_company_id) IS NOT NULL
+      AND (member_id IS NULL OR member_id IN (SELECT id FROM public.external_members WHERE user_id = auth.uid()))
+    )
+  );
+
+CREATE POLICY doc_alerts_select ON public.document_alerts FOR SELECT TO authenticated
+  USING (
+    public.has_tenant_role(tenant_id, ARRAY['admin', 'coordinator'])
+    OR public.external_role(external_company_id) = 'ext_admin'
+  );
+
+-- Storage: subir solo a la ruta de su propia empresa; leer solo archivos cuyo documento pueda ver.
+CREATE POLICY documents_insert ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'documents' AND public.can_upload_document_path(name));
+-- Quien sube un archivo lo ve (hace falta para subir y para limpiar si falla el registro); el resto,
+-- solo si puede ver el documento al que pertenece.
+CREATE POLICY documents_select ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'documents'
+    AND (
+      owner_id = auth.uid()::text
+      OR EXISTS (SELECT 1 FROM public.external_documents d WHERE d.file_path = storage.objects.name)
+    )
+  );
+-- Borrar solo archivos huérfanos propios (por ejemplo, si falló el registro del documento).
+CREATE POLICY documents_delete_orphan ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'documents' AND owner_id = auth.uid()::text
+    AND NOT EXISTS (SELECT 1 FROM public.external_documents d WHERE d.file_path = storage.objects.name)
+  );
+
+-- ---------------------------------------------------------------------------
+-- Funciones de escritura
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.submit_document(
+  p_company uuid, p_member uuid, p_type uuid, p_path text, p_file_name text,
+  p_mime text, p_size bigint, p_issued_on date, p_expires_on date
+) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_user     uuid := auth.uid();
+  v_tenant   uuid;
+  v_type     public.document_types%ROWTYPE;
+  v_staff    boolean;
+  v_ext_role text;
+  v_my_member uuid;
+  v_status   text;
+  v_id       uuid;
+BEGIN
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'Autenticación requerida' USING ERRCODE = '28000';
+  END IF;
+  SELECT tenant_id INTO v_tenant FROM public.external_companies WHERE id = p_company AND status = 'active';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Empresa externa no disponible' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_type FROM public.document_types WHERE id = p_type AND tenant_id = v_tenant AND active;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Tipo de documento inválido' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_type.scope = 'company' THEN
+    IF p_member IS NOT NULL THEN
+      RAISE EXCEPTION 'Este documento es de la empresa, no de una persona' USING ERRCODE = '22023';
+    END IF;
+  ELSE
+    IF p_member IS NULL OR NOT EXISTS (
+      SELECT 1 FROM public.external_members
+      WHERE id = p_member AND external_company_id = p_company AND status = 'active'
+    ) THEN
+      RAISE EXCEPTION 'Indica a la persona dueña del documento' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  v_staff := public.has_tenant_role(v_tenant, ARRAY['admin', 'coordinator']);
+  IF NOT v_staff THEN
+    v_ext_role := public.external_role(p_company);
+    SELECT id INTO v_my_member FROM public.external_members
+      WHERE external_company_id = p_company AND user_id = v_user AND status = 'active';
+    IF v_ext_role IS NULL
+       OR (v_ext_role = 'ext_viewer')
+       OR (v_type.scope = 'company' AND v_ext_role <> 'ext_admin')
+       OR (v_type.scope = 'person' AND v_ext_role <> 'ext_admin' AND p_member IS DISTINCT FROM v_my_member) THEN
+      RAISE EXCEPTION 'No tienes permiso para subir este documento' USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  IF p_path !~ ('^' || v_tenant::text || '/' || p_company::text || '/[A-Za-z0-9._-]{1,200}$') THEN
+    RAISE EXCEPTION 'Ruta de archivo inválida' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'documents' AND name = p_path) THEN
+    RAISE EXCEPTION 'El archivo no se subió correctamente' USING ERRCODE = '22023';
+  END IF;
+  IF p_mime NOT IN ('application/pdf', 'image/jpeg', 'image/png') THEN
+    RAISE EXCEPTION 'Solo se aceptan PDF, JPG o PNG' USING ERRCODE = '22023';
+  END IF;
+  IF p_size IS NULL OR p_size < 1 OR p_size > 10485760 THEN
+    RAISE EXCEPTION 'El archivo debe pesar hasta 10 MB' USING ERRCODE = '22023';
+  END IF;
+  IF v_type.requires_expiry AND p_expires_on IS NULL THEN
+    RAISE EXCEPTION 'Este documento requiere fecha de vencimiento' USING ERRCODE = '22023';
+  END IF;
+  IF p_expires_on IS NOT NULL AND p_expires_on < current_date THEN
+    RAISE EXCEPTION 'El documento ya está vencido' USING ERRCODE = '22023';
+  END IF;
+  IF p_issued_on IS NOT NULL AND p_expires_on IS NOT NULL AND p_expires_on <= p_issued_on THEN
+    RAISE EXCEPTION 'El vencimiento debe ser posterior a la emisión' USING ERRCODE = '22023';
+  END IF;
+
+  -- Lo que sube el personal de la empresa cliente se considera ya revisado por esa persona.
+  v_status := CASE WHEN v_staff THEN 'approved' ELSE 'pending' END;
+  INSERT INTO public.external_documents (
+    tenant_id, external_company_id, member_id, document_type_id, file_path, file_name, mime_type, size_bytes,
+    issued_on, expires_on, status, reviewed_by, reviewed_at, uploaded_by
+  ) VALUES (
+    v_tenant, p_company, p_member, p_type, p_path, left(trim(p_file_name), 200), p_mime, p_size,
+    p_issued_on, p_expires_on, v_status,
+    CASE WHEN v_staff THEN v_user END, CASE WHEN v_staff THEN now() END, v_user
+  ) RETURNING id INTO v_id;
+
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (v_tenant, v_user, 'document.submitted', 'external_document', v_id::text,
+          jsonb_build_object('type', v_type.name, 'company', p_company, 'member', p_member, 'status', v_status));
+  RETURN v_id;
+END;
+$$;
+
+CREATE FUNCTION public.review_document(p_document uuid, p_decision text, p_note text DEFAULT '')
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_doc public.external_documents%ROWTYPE;
+BEGIN
+  IF p_decision NOT IN ('approved', 'rejected') THEN
+    RAISE EXCEPTION 'Decisión inválida' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_doc FROM public.external_documents WHERE id = p_document FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Documento no encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.has_tenant_role(v_doc.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Solo el personal de la empresa puede revisar documentos' USING ERRCODE = '42501';
+  END IF;
+  IF v_doc.status <> 'pending' THEN
+    RAISE EXCEPTION 'Este documento ya fue revisado' USING ERRCODE = '22023';
+  END IF;
+  IF p_decision = 'rejected' AND char_length(trim(coalesce(p_note, ''))) < 3 THEN
+    RAISE EXCEPTION 'Explica el motivo del rechazo' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.external_documents
+  SET status = p_decision, review_note = left(trim(coalesce(p_note, '')), 500), reviewed_by = auth.uid(), reviewed_at = now()
+  WHERE id = p_document;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (v_doc.tenant_id, auth.uid(), 'document.' || p_decision, 'external_document', p_document::text, '{}'::jsonb);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Cumplimiento (SECURITY INVOKER: cada quien ve solo lo que RLS le permite)
+-- ---------------------------------------------------------------------------
+-- Una fila por cada documento OBLIGATORIO que debe existir: por empresa externa o por persona.
+-- Estados: missing, pending, rejected, valid, expiring (vence en ≤30 días), expired.
+CREATE FUNCTION public.compliance_items(p_tenant uuid)
+RETURNS TABLE (
+  company_id uuid, member_id uuid, type_id uuid, type_name text, scope text,
+  state text, document_id uuid, expires_on date, review_note text
+)
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  WITH slots AS (
+    SELECT c.id AS company_id, NULL::uuid AS member_id, t.id AS type_id, t.name AS type_name, t.scope
+    FROM public.external_companies c
+    JOIN public.document_types t ON t.tenant_id = c.tenant_id AND t.active AND t.required AND t.scope = 'company'
+      AND (cardinality(t.applies_to) = 0 OR c.kind = ANY (t.applies_to))
+    WHERE c.tenant_id = p_tenant AND c.status = 'active'
+    UNION ALL
+    SELECT c.id, m.id, t.id, t.name, t.scope
+    FROM public.external_companies c
+    JOIN public.external_members m ON m.external_company_id = c.id AND m.status = 'active' AND m.role IN ('ext_admin', 'ext_technician')
+    JOIN public.document_types t ON t.tenant_id = c.tenant_id AND t.active AND t.required AND t.scope = 'person'
+      AND (cardinality(t.applies_to) = 0 OR c.kind = ANY (t.applies_to))
+    WHERE c.tenant_id = p_tenant AND c.status = 'active'
+  )
+  SELECT s.company_id, s.member_id, s.type_id, s.type_name, s.scope,
+    CASE
+      WHEN a.id IS NOT NULL THEN
+        CASE WHEN a.expires_on IS NULL THEN 'valid'
+             WHEN a.expires_on < current_date THEN 'expired'
+             WHEN a.expires_on <= current_date + 30 THEN 'expiring'
+             ELSE 'valid' END
+      WHEN l.status = 'pending' THEN 'pending'
+      WHEN l.status = 'rejected' THEN 'rejected'
+      ELSE 'missing'
+    END,
+    COALESCE(a.id, l.id), a.expires_on, COALESCE(l.review_note, '')
+  FROM slots s
+  LEFT JOIN LATERAL (
+    SELECT d.id, d.expires_on FROM public.external_documents d
+    WHERE d.external_company_id = s.company_id AND d.document_type_id = s.type_id
+      AND d.member_id IS NOT DISTINCT FROM s.member_id AND d.status = 'approved'
+    ORDER BY d.created_at DESC LIMIT 1
+  ) a ON true
+  LEFT JOIN LATERAL (
+    SELECT d.id, d.status, d.review_note FROM public.external_documents d
+    WHERE d.external_company_id = s.company_id AND d.document_type_id = s.type_id
+      AND d.member_id IS NOT DISTINCT FROM s.member_id
+    ORDER BY d.created_at DESC LIMIT 1
+  ) l ON true;
+$$;
+
+-- Resumen por empresa externa. `compliant` = todo lo obligatorio está vigente (o por vencer).
+CREATE FUNCTION public.compliance_summary(p_tenant uuid)
+RETURNS TABLE (company_id uuid, total int, ok int, expiring int, expired int, missing int, pending int, rejected int, compliant boolean)
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT c.id,
+    count(i.state)::int,
+    count(*) FILTER (WHERE i.state IN ('valid', 'expiring'))::int,
+    count(*) FILTER (WHERE i.state = 'expiring')::int,
+    count(*) FILTER (WHERE i.state = 'expired')::int,
+    count(*) FILTER (WHERE i.state = 'missing')::int,
+    count(*) FILTER (WHERE i.state = 'pending')::int,
+    count(*) FILTER (WHERE i.state = 'rejected')::int,
+    COALESCE(bool_and(i.state IN ('valid', 'expiring')), true)
+  FROM public.external_companies c
+  LEFT JOIN public.compliance_items(p_tenant) i ON i.company_id = c.id
+  WHERE c.tenant_id = p_tenant
+  GROUP BY c.id;
+$$;
+
+-- Genera avisos de vencimiento (idempotente). Solo para el cron con la clave de servicio.
+CREATE FUNCTION public.generate_document_alerts()
+RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_count int;
+BEGIN
+  WITH current_docs AS (
+    SELECT DISTINCT ON (d.external_company_id, d.document_type_id, d.member_id)
+           d.id, d.tenant_id, d.external_company_id, d.expires_on
+    FROM public.external_documents d
+    WHERE d.status = 'approved'
+    ORDER BY d.external_company_id, d.document_type_id, d.member_id, d.created_at DESC
+  ), due AS (
+    SELECT id, tenant_id, external_company_id,
+      CASE WHEN expires_on < current_date THEN 'expired'
+           WHEN expires_on <= current_date + 7 THEN 'd7'
+           WHEN expires_on <= current_date + 15 THEN 'd15'
+           WHEN expires_on <= current_date + 30 THEN 'd30' END AS kind
+    FROM current_docs WHERE expires_on IS NOT NULL
+  ), ins AS (
+    INSERT INTO public.document_alerts (tenant_id, external_company_id, document_id, kind)
+    SELECT tenant_id, external_company_id, id, kind FROM due WHERE kind IS NOT NULL
+    ON CONFLICT (document_id, kind) DO NOTHING
+    RETURNING 1
+  )
+  SELECT count(*) INTO v_count FROM ins;
+  RETURN v_count;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Privilegios
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON public.document_types, public.external_documents, public.document_alerts FROM PUBLIC, anon;
+GRANT SELECT, INSERT ON public.document_types TO authenticated;
+GRANT UPDATE (name, description, requires_expiry, required, applies_to, active) ON public.document_types TO authenticated;
+GRANT SELECT ON public.external_documents, public.document_alerts TO authenticated;
+
+REVOKE ALL ON FUNCTION public.can_upload_document_path(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.can_upload_document_path(text) TO authenticated;
+REVOKE ALL ON FUNCTION
+  public.submit_document(uuid, uuid, uuid, text, text, text, bigint, date, date),
+  public.review_document(uuid, text, text),
+  public.compliance_items(uuid),
+  public.compliance_summary(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION
+  public.submit_document(uuid, uuid, uuid, text, text, text, bigint, date, date),
+  public.review_document(uuid, text, text),
+  public.compliance_items(uuid),
+  public.compliance_summary(uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.generate_document_alerts() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.generate_document_alerts() TO service_role;
+
+-- ===== 20261213000004_communication.sql =====
+-- QSS Communication · Fase 3: mensajes, comunicados con acuse de lectura y notificaciones.
+
+ALTER TABLE public.invitations ADD COLUMN email_sent_at timestamptz;
+
+-- ---------------------------------------------------------------------------
+-- Notificaciones
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.notification_preferences (
+  user_id       uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  email_enabled boolean NOT NULL DEFAULT true,
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.notifications (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id      uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  user_id        uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  kind           text NOT NULL CHECK (kind IN ('message', 'announcement', 'document_review', 'document_alert')),
+  title          text NOT NULL,
+  body           text NOT NULL DEFAULT '',
+  target         text NOT NULL CHECK (target IN ('messages', 'announcements', 'documents')),
+  entity_id      uuid,
+  read_at        timestamptz,
+  email_state    text NOT NULL DEFAULT 'pending' CHECK (email_state IN ('pending', 'sent', 'skipped', 'failed')),
+  email_attempts int NOT NULL DEFAULT 0,
+  emailed_at     timestamptz,
+  created_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_notifications_user ON public.notifications(user_id, created_at DESC);
+CREATE INDEX idx_notifications_email_pending ON public.notifications(created_at) WHERE email_state = 'pending';
+
+-- Uso interno de las demás funciones. Respeta la preferencia de correo de cada persona.
+CREATE FUNCTION public.notify(
+  p_tenant uuid, p_user uuid, p_kind text, p_title text, p_body text, p_target text, p_entity uuid
+) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  INSERT INTO public.notifications (tenant_id, user_id, kind, title, body, target, entity_id, email_state)
+  VALUES (
+    p_tenant, p_user, p_kind, left(p_title, 160), left(coalesce(p_body, ''), 300), p_target, p_entity,
+    CASE WHEN COALESCE((SELECT email_enabled FROM public.notification_preferences WHERE user_id = p_user), true)
+         THEN 'pending' ELSE 'skipped' END
+  );
+$$;
+REVOKE ALL ON FUNCTION public.notify(uuid, uuid, text, text, text, text, uuid) FROM PUBLIC, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Mensajes
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.threads (
+  id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id            uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  external_company_id  uuid NOT NULL REFERENCES public.external_companies(id) ON DELETE CASCADE,
+  subject              text NOT NULL CHECK (char_length(subject) BETWEEN 2 AND 160),
+  -- 'leads': el equipo de la empresa y los responsables externos. 'all': también técnicos y lectores de esa empresa externa.
+  audience             text NOT NULL DEFAULT 'leads' CHECK (audience IN ('leads', 'all')),
+  created_by           uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  closed_at            timestamptz,
+  last_message_at      timestamptz NOT NULL DEFAULT now(),
+  created_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_threads_tenant ON public.threads(tenant_id, last_message_at DESC);
+CREATE INDEX idx_threads_company ON public.threads(external_company_id);
+
+CREATE TABLE public.messages (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  thread_id    uuid NOT NULL REFERENCES public.threads(id) ON DELETE CASCADE,
+  tenant_id    uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  sender_id    uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  sender_name  text NOT NULL DEFAULT '',
+  sender_side  text NOT NULL CHECK (sender_side IN ('staff', 'external')),
+  body         text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 4000),
+  created_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_messages_thread ON public.messages(thread_id, created_at);
+
+CREATE TABLE public.thread_reads (
+  thread_id     uuid NOT NULL REFERENCES public.threads(id) ON DELETE CASCADE,
+  user_id       uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  last_read_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (thread_id, user_id)
+);
+
+-- Quién puede ver un hilo: todo el equipo de la empresa; de la parte externa, los responsables,
+-- quien lo creó y, si el hilo es para 'all', cualquier persona activa de esa empresa externa.
+CREATE FUNCTION public.can_see_thread(p_thread uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.threads t
+    WHERE t.id = p_thread
+      AND (
+        public.is_tenant_member(t.tenant_id)
+        OR EXISTS (
+          SELECT 1 FROM public.external_members m
+          JOIN public.external_companies c ON c.id = m.external_company_id AND c.status = 'active'
+          WHERE m.external_company_id = t.external_company_id AND m.user_id = auth.uid() AND m.status = 'active'
+            AND (t.audience = 'all' OR m.role = 'ext_admin' OR t.created_by = auth.uid())
+        )
+      )
+  );
+$$;
+
+-- Personas a las que hay que avisar de un hilo (uso interno).
+CREATE FUNCTION public.thread_recipients(p_thread uuid)
+RETURNS TABLE (user_id uuid)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT tm.user_id FROM public.threads t
+  JOIN public.tenant_members tm ON tm.tenant_id = t.tenant_id AND tm.role IN ('admin', 'coordinator')
+  WHERE t.id = p_thread
+  UNION
+  SELECT m.user_id FROM public.threads t
+  JOIN public.external_companies c ON c.id = t.external_company_id AND c.status = 'active'
+  JOIN public.external_members m ON m.external_company_id = t.external_company_id AND m.status = 'active'
+  WHERE t.id = p_thread AND (t.audience = 'all' OR m.role = 'ext_admin' OR m.user_id = t.created_by);
+$$;
+REVOKE ALL ON FUNCTION public.thread_recipients(uuid) FROM PUBLIC, anon, authenticated;
+
+-- Resuelve quién escribe: ('staff' | 'external', nombre) o falla si no tiene permiso para escribir.
+CREATE FUNCTION public.message_author(p_tenant uuid, p_company uuid, OUT side text, OUT name text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Autenticación requerida' USING ERRCODE = '28000';
+  END IF;
+  IF public.has_tenant_role(p_tenant, ARRAY['admin', 'coordinator']) THEN
+    side := 'staff';
+  ELSIF public.external_role(p_company) IN ('ext_admin', 'ext_technician') THEN
+    side := 'external';
+  ELSE
+    RAISE EXCEPTION 'No tienes permiso para escribir aquí' USING ERRCODE = '42501';
+  END IF;
+  SELECT COALESCE(NULLIF(trim(full_name), ''), email, 'Usuario') INTO name FROM public.profiles WHERE id = auth.uid();
+  name := COALESCE(name, 'Usuario');
+END;
+$$;
+REVOKE ALL ON FUNCTION public.message_author(uuid, uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.create_thread(p_company uuid, p_subject text, p_audience text, p_body text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_tenant   uuid;
+  v_author   record;
+  v_audience text := p_audience;
+  v_thread   uuid;
+  v_body     text := trim(coalesce(p_body, ''));
+  r          record;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.external_companies WHERE id = p_company AND status = 'active';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Empresa externa no disponible' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_author FROM public.message_author(v_tenant, p_company);
+  IF p_audience NOT IN ('leads', 'all') THEN
+    RAISE EXCEPTION 'Audiencia inválida' USING ERRCODE = '22023';
+  END IF;
+  -- Un técnico no abre hilos para todo su equipo: solo para los responsables y la empresa cliente.
+  IF v_author.side = 'external' AND public.external_role(p_company) <> 'ext_admin' THEN
+    v_audience := 'leads';
+  END IF;
+  IF char_length(trim(coalesce(p_subject, ''))) < 2 OR char_length(trim(p_subject)) > 160 THEN
+    RAISE EXCEPTION 'El asunto debe tener entre 2 y 160 caracteres' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_body) < 1 OR char_length(v_body) > 4000 THEN
+    RAISE EXCEPTION 'El mensaje debe tener entre 1 y 4000 caracteres' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.threads (tenant_id, external_company_id, subject, audience, created_by)
+  VALUES (v_tenant, p_company, trim(p_subject), v_audience, auth.uid()) RETURNING id INTO v_thread;
+  INSERT INTO public.messages (thread_id, tenant_id, sender_id, sender_name, sender_side, body)
+  VALUES (v_thread, v_tenant, auth.uid(), v_author.name, v_author.side, v_body);
+  INSERT INTO public.thread_reads (thread_id, user_id) VALUES (v_thread, auth.uid());
+
+  FOR r IN SELECT x.user_id FROM public.thread_recipients(v_thread) x WHERE x.user_id <> auth.uid() LOOP
+    PERFORM public.notify(v_tenant, r.user_id, 'message', 'Nuevo mensaje: ' || trim(p_subject),
+                          v_author.name || ': ' || v_body, 'messages', v_thread);
+  END LOOP;
+  RETURN v_thread;
+END;
+$$;
+
+CREATE FUNCTION public.post_message(p_thread uuid, p_body text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_thread public.threads%ROWTYPE;
+  v_author record;
+  v_body   text := trim(coalesce(p_body, ''));
+  v_msg    uuid;
+  r        record;
+BEGIN
+  IF NOT public.can_see_thread(p_thread) THEN
+    RAISE EXCEPTION 'Conversación no disponible' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO v_thread FROM public.threads WHERE id = p_thread FOR UPDATE;
+  IF v_thread.closed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'La conversación está cerrada' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_author FROM public.message_author(v_thread.tenant_id, v_thread.external_company_id);
+  IF char_length(v_body) < 1 OR char_length(v_body) > 4000 THEN
+    RAISE EXCEPTION 'El mensaje debe tener entre 1 y 4000 caracteres' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.messages (thread_id, tenant_id, sender_id, sender_name, sender_side, body)
+  VALUES (p_thread, v_thread.tenant_id, auth.uid(), v_author.name, v_author.side, v_body) RETURNING id INTO v_msg;
+  UPDATE public.threads SET last_message_at = now() WHERE id = p_thread;
+  INSERT INTO public.thread_reads (thread_id, user_id) VALUES (p_thread, auth.uid())
+    ON CONFLICT (thread_id, user_id) DO UPDATE SET last_read_at = now();
+
+  FOR r IN SELECT x.user_id FROM public.thread_recipients(p_thread) x WHERE x.user_id <> auth.uid() LOOP
+    -- Una sola notificación sin leer por conversación (evita inundar de correos).
+    IF NOT EXISTS (
+      SELECT 1 FROM public.notifications n
+      WHERE n.user_id = r.user_id AND n.kind = 'message' AND n.entity_id = p_thread AND n.read_at IS NULL
+    ) THEN
+      PERFORM public.notify(v_thread.tenant_id, r.user_id, 'message', 'Nuevo mensaje: ' || v_thread.subject,
+                            v_author.name || ': ' || v_body, 'messages', p_thread);
+    END IF;
+  END LOOP;
+  RETURN v_msg;
+END;
+$$;
+
+CREATE FUNCTION public.mark_thread_read(p_thread uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.can_see_thread(p_thread) THEN
+    RAISE EXCEPTION 'Conversación no disponible' USING ERRCODE = 'P0002';
+  END IF;
+  INSERT INTO public.thread_reads (thread_id, user_id) VALUES (p_thread, auth.uid())
+    ON CONFLICT (thread_id, user_id) DO UPDATE SET last_read_at = now();
+  UPDATE public.notifications SET read_at = now()
+  WHERE user_id = auth.uid() AND kind = 'message' AND entity_id = p_thread AND read_at IS NULL;
+END;
+$$;
+
+CREATE FUNCTION public.set_thread_closed(p_thread uuid, p_closed boolean)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.threads WHERE id = p_thread;
+  IF NOT FOUND OR NOT public.has_tenant_role(v_tenant, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Sin permiso' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.threads SET closed_at = CASE WHEN p_closed THEN now() END WHERE id = p_thread;
+END;
+$$;
+
+-- Mensajes sin leer por conversación (SECURITY INVOKER: solo cuenta lo que RLS deja ver).
+CREATE FUNCTION public.thread_unread_counts()
+RETURNS TABLE (thread_id uuid, unread int)
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT m.thread_id, count(*)::int
+  FROM public.messages m
+  LEFT JOIN public.thread_reads r ON r.thread_id = m.thread_id AND r.user_id = auth.uid()
+  WHERE m.sender_id IS DISTINCT FROM auth.uid() AND (r.last_read_at IS NULL OR m.created_at > r.last_read_at)
+  GROUP BY m.thread_id;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Comunicados con acuse de lectura
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.announcements (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  title         text NOT NULL CHECK (char_length(title) BETWEEN 3 AND 160),
+  body          text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 5000),
+  severity      text NOT NULL DEFAULT 'info' CHECK (severity IN ('info', 'important', 'safety')),
+  target        text NOT NULL CHECK (target IN ('all', 'companies')),
+  requires_ack  boolean NOT NULL DEFAULT true,
+  ack_due_on    date,
+  created_by    uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  published_at  timestamptz NOT NULL DEFAULT now(),
+  archived_at   timestamptz
+);
+CREATE INDEX idx_announcements_tenant ON public.announcements(tenant_id, published_at DESC);
+
+CREATE TABLE public.announcement_targets (
+  announcement_id      uuid NOT NULL REFERENCES public.announcements(id) ON DELETE CASCADE,
+  external_company_id  uuid NOT NULL REFERENCES public.external_companies(id) ON DELETE CASCADE,
+  PRIMARY KEY (announcement_id, external_company_id)
+);
+
+CREATE TABLE public.announcement_acks (
+  announcement_id  uuid NOT NULL REFERENCES public.announcements(id) ON DELETE CASCADE,
+  user_id          uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  tenant_id        uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  acknowledged_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (announcement_id, user_id)
+);
+
+-- Personas externas activas que deben recibir un comunicado. `ack_only` = solo quienes deben firmar el acuse
+-- (responsables y técnicos; los lectores lo ven pero no firman).
+CREATE FUNCTION public.announcement_audience(p_announcement uuid, p_ack_only boolean)
+RETURNS TABLE (user_id uuid, member_id uuid, external_company_id uuid, role text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT m.user_id, m.id, m.external_company_id, m.role
+  FROM public.announcements a
+  JOIN public.external_members m ON m.tenant_id = a.tenant_id AND m.status = 'active'
+  JOIN public.external_companies c ON c.id = m.external_company_id AND c.status = 'active'
+  WHERE a.id = p_announcement
+    AND (NOT p_ack_only OR m.role IN ('ext_admin', 'ext_technician'))
+    AND (a.target = 'all' OR EXISTS (
+      SELECT 1 FROM public.announcement_targets t
+      WHERE t.announcement_id = a.id AND t.external_company_id = m.external_company_id))
+$$;
+REVOKE ALL ON FUNCTION public.announcement_audience(uuid, boolean) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.can_read_announcement(p_announcement uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.announcements a
+    WHERE a.id = p_announcement
+      AND (
+        public.is_tenant_member(a.tenant_id)
+        OR (a.archived_at IS NULL AND EXISTS (
+          SELECT 1 FROM public.announcement_audience(a.id, false) x WHERE x.user_id = auth.uid()))
+      )
+  );
+$$;
+
+CREATE FUNCTION public.publish_announcement(
+  p_tenant uuid, p_title text, p_body text, p_severity text, p_requires_ack boolean,
+  p_ack_due date, p_companies uuid[] DEFAULT NULL
+) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_id     uuid;
+  v_target text := CASE WHEN p_companies IS NULL OR cardinality(p_companies) = 0 THEN 'all' ELSE 'companies' END;
+  v_title  text := trim(coalesce(p_title, ''));
+  v_body   text := trim(coalesce(p_body, ''));
+  r        record;
+BEGIN
+  IF NOT public.has_tenant_role(p_tenant, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Solo el personal de la empresa puede publicar comunicados' USING ERRCODE = '42501';
+  END IF;
+  IF p_severity NOT IN ('info', 'important', 'safety') THEN
+    RAISE EXCEPTION 'Importancia inválida' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(v_title) < 3 OR char_length(v_title) > 160 OR char_length(v_body) < 1 OR char_length(v_body) > 5000 THEN
+    RAISE EXCEPTION 'Revisa el título (3-160) y el mensaje (hasta 5000 caracteres)' USING ERRCODE = '22023';
+  END IF;
+  IF p_ack_due IS NOT NULL AND p_ack_due < current_date THEN
+    RAISE EXCEPTION 'La fecha límite ya pasó' USING ERRCODE = '22023';
+  END IF;
+  IF v_target = 'companies' AND (
+    SELECT count(*) FROM public.external_companies WHERE tenant_id = p_tenant AND id = ANY (p_companies)
+  ) <> cardinality(ARRAY(SELECT DISTINCT unnest(p_companies))) THEN
+    RAISE EXCEPTION 'Alguna empresa externa no pertenece a esta empresa' USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO public.announcements (tenant_id, title, body, severity, target, requires_ack, ack_due_on, created_by)
+  VALUES (p_tenant, v_title, v_body, p_severity, v_target, p_requires_ack, p_ack_due, auth.uid())
+  RETURNING id INTO v_id;
+  IF v_target = 'companies' THEN
+    INSERT INTO public.announcement_targets (announcement_id, external_company_id)
+    SELECT v_id, s.cid FROM (SELECT DISTINCT unnest(p_companies) AS cid) s;
+  END IF;
+
+  FOR r IN SELECT DISTINCT x.user_id FROM public.announcement_audience(v_id, false) x LOOP
+    PERFORM public.notify(p_tenant, r.user_id, 'announcement',
+      CASE WHEN p_severity = 'safety' THEN 'Seguridad: ' ELSE 'Comunicado: ' END || v_title, v_body, 'announcements', v_id);
+  END LOOP;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (p_tenant, auth.uid(), 'announcement.published', 'announcement', v_id::text,
+          jsonb_build_object('severity', p_severity, 'target', v_target, 'requires_ack', p_requires_ack));
+  RETURN v_id;
+END;
+$$;
+
+CREATE FUNCTION public.acknowledge_announcement(p_announcement uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.announcements WHERE id = p_announcement AND archived_at IS NULL;
+  IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM public.announcement_audience(p_announcement, true) x WHERE x.user_id = auth.uid()) THEN
+    RAISE EXCEPTION 'Este comunicado no requiere tu acuse' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO public.announcement_acks (announcement_id, user_id, tenant_id)
+  VALUES (p_announcement, auth.uid(), v_tenant) ON CONFLICT DO NOTHING;
+  UPDATE public.notifications SET read_at = now()
+  WHERE user_id = auth.uid() AND kind = 'announcement' AND entity_id = p_announcement AND read_at IS NULL;
+END;
+$$;
+
+CREATE FUNCTION public.archive_announcement(p_announcement uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.announcements WHERE id = p_announcement;
+  IF NOT FOUND OR NOT public.has_tenant_role(v_tenant, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Sin permiso' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.announcements SET archived_at = now() WHERE id = p_announcement AND archived_at IS NULL;
+END;
+$$;
+
+-- Quién ha firmado y quién falta, por comunicado (INVOKER: solo el personal ve a todos).
+CREATE FUNCTION public.announcement_ack_rows(p_tenant uuid)
+RETURNS TABLE (announcement_id uuid, user_id uuid, external_company_id uuid, role text, acknowledged_at timestamptz)
+LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
+  SELECT a.id, m.user_id, m.external_company_id, m.role, k.acknowledged_at
+  FROM public.announcements a
+  JOIN public.external_members m ON m.tenant_id = a.tenant_id AND m.status = 'active' AND m.role IN ('ext_admin', 'ext_technician')
+  JOIN public.external_companies c ON c.id = m.external_company_id AND c.status = 'active'
+  LEFT JOIN public.announcement_acks k ON k.announcement_id = a.id AND k.user_id = m.user_id
+  WHERE a.tenant_id = p_tenant AND a.requires_ack
+    AND (a.target = 'all' OR EXISTS (
+      SELECT 1 FROM public.announcement_targets t
+      WHERE t.announcement_id = a.id AND t.external_company_id = m.external_company_id));
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Notificaciones al revisar documentos y al vencer (reemplaza las funciones de la Fase 2)
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.review_document(p_document uuid, p_decision text, p_note text DEFAULT '')
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_doc  public.external_documents%ROWTYPE;
+  v_type text;
+BEGIN
+  IF p_decision NOT IN ('approved', 'rejected') THEN
+    RAISE EXCEPTION 'Decisión inválida' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_doc FROM public.external_documents WHERE id = p_document FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Documento no encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.has_tenant_role(v_doc.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Solo el personal de la empresa puede revisar documentos' USING ERRCODE = '42501';
+  END IF;
+  IF v_doc.status <> 'pending' THEN
+    RAISE EXCEPTION 'Este documento ya fue revisado' USING ERRCODE = '22023';
+  END IF;
+  IF p_decision = 'rejected' AND char_length(trim(coalesce(p_note, ''))) < 3 THEN
+    RAISE EXCEPTION 'Explica el motivo del rechazo' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.external_documents
+  SET status = p_decision, review_note = left(trim(coalesce(p_note, '')), 500), reviewed_by = auth.uid(), reviewed_at = now()
+  WHERE id = p_document;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (v_doc.tenant_id, auth.uid(), 'document.' || p_decision, 'external_document', p_document::text, '{}'::jsonb);
+
+  SELECT name INTO v_type FROM public.document_types WHERE id = v_doc.document_type_id;
+  IF v_doc.uploaded_by IS NOT NULL AND v_doc.uploaded_by <> auth.uid() THEN
+    PERFORM public.notify(v_doc.tenant_id, v_doc.uploaded_by, 'document_review',
+      CASE WHEN p_decision = 'approved' THEN 'Documento aprobado: ' ELSE 'Documento rechazado: ' END || v_type,
+      CASE WHEN p_decision = 'rejected' THEN 'Motivo: ' || left(trim(p_note), 250) ELSE 'Ya cuenta como vigente.' END,
+      'documents', p_document);
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.generate_document_alerts()
+RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_count int := 0;
+  a       record;
+  u       record;
+BEGIN
+  FOR a IN
+    WITH current_docs AS (
+      SELECT DISTINCT ON (d.external_company_id, d.document_type_id, d.member_id)
+             d.id, d.tenant_id, d.external_company_id, d.document_type_id, d.expires_on
+      FROM public.external_documents d
+      WHERE d.status = 'approved'
+      ORDER BY d.external_company_id, d.document_type_id, d.member_id, d.created_at DESC
+    ), due AS (
+      SELECT id, tenant_id, external_company_id, document_type_id, expires_on,
+        CASE WHEN expires_on < current_date THEN 'expired'
+             WHEN expires_on <= current_date + 7 THEN 'd7'
+             WHEN expires_on <= current_date + 15 THEN 'd15'
+             WHEN expires_on <= current_date + 30 THEN 'd30' END AS kind
+      FROM current_docs WHERE expires_on IS NOT NULL
+    ), ins AS (
+      INSERT INTO public.document_alerts (tenant_id, external_company_id, document_id, kind)
+      SELECT tenant_id, external_company_id, id, kind FROM due WHERE kind IS NOT NULL
+      ON CONFLICT (document_id, kind) DO NOTHING
+      RETURNING id, tenant_id, external_company_id, document_id, kind
+    )
+    SELECT i.id AS alert_id, i.tenant_id, i.external_company_id, i.document_id, i.kind,
+           t.name AS type_name, c.name AS company_name, d.expires_on
+    FROM ins i
+    JOIN public.external_documents d ON d.id = i.document_id
+    JOIN public.document_types t ON t.id = d.document_type_id
+    JOIN public.external_companies c ON c.id = i.external_company_id
+  LOOP
+    v_count := v_count + 1;
+    FOR u IN
+      SELECT tm.user_id FROM public.tenant_members tm WHERE tm.tenant_id = a.tenant_id AND tm.role IN ('admin', 'coordinator')
+      UNION
+      SELECT m.user_id FROM public.external_members m
+      WHERE m.external_company_id = a.external_company_id AND m.status = 'active' AND m.role = 'ext_admin'
+    LOOP
+      PERFORM public.notify(a.tenant_id, u.user_id, 'document_alert',
+        CASE WHEN a.kind = 'expired' THEN 'Documento vencido: ' ELSE 'Documento por vencer: ' END || a.type_name,
+        a.company_name || ' · ' || CASE WHEN a.kind = 'expired' THEN 'venció el ' ELSE 'vence el ' END || to_char(a.expires_on, 'DD/MM/YYYY'),
+        'documents', a.document_id);
+    END LOOP;
+    UPDATE public.document_alerts SET notified_at = now() WHERE id = a.alert_id;
+  END LOOP;
+  RETURN v_count;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.notification_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.threads                  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.messages                 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.thread_reads             ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.announcements            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.announcement_targets     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.announcement_acks        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notification_preferences FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications            FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.threads                  FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.messages                 FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.thread_reads             FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.announcements            FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.announcement_targets     FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.announcement_acks        FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY prefs_all ON public.notification_preferences FOR ALL TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+CREATE POLICY notifications_select ON public.notifications FOR SELECT TO authenticated USING (user_id = auth.uid());
+CREATE POLICY notifications_update ON public.notifications FOR UPDATE TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY threads_select ON public.threads FOR SELECT TO authenticated USING (public.can_see_thread(id));
+CREATE POLICY messages_select ON public.messages FOR SELECT TO authenticated USING (public.can_see_thread(thread_id));
+CREATE POLICY thread_reads_select ON public.thread_reads FOR SELECT TO authenticated USING (user_id = auth.uid());
+
+CREATE POLICY announcements_select ON public.announcements FOR SELECT TO authenticated USING (public.can_read_announcement(id));
+CREATE POLICY ann_targets_select ON public.announcement_targets FOR SELECT TO authenticated
+  USING (public.can_read_announcement(announcement_id));
+CREATE POLICY ann_acks_select ON public.announcement_acks FOR SELECT TO authenticated
+  USING (user_id = auth.uid() OR public.is_tenant_member(tenant_id));
+
+-- ---------------------------------------------------------------------------
+-- Privilegios
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON public.notification_preferences, public.notifications, public.threads, public.messages,
+  public.thread_reads, public.announcements, public.announcement_targets, public.announcement_acks FROM PUBLIC, anon;
+GRANT SELECT, INSERT, UPDATE ON public.notification_preferences TO authenticated;
+GRANT SELECT ON public.notifications TO authenticated;
+GRANT UPDATE (read_at) ON public.notifications TO authenticated;
+GRANT SELECT ON public.threads, public.messages, public.thread_reads,
+  public.announcements, public.announcement_targets, public.announcement_acks TO authenticated;
+
+REVOKE ALL ON FUNCTION
+  public.can_see_thread(uuid), public.can_read_announcement(uuid),
+  public.create_thread(uuid, text, text, text), public.post_message(uuid, text), public.mark_thread_read(uuid),
+  public.set_thread_closed(uuid, boolean), public.thread_unread_counts(),
+  public.publish_announcement(uuid, text, text, text, boolean, date, uuid[]),
+  public.acknowledge_announcement(uuid), public.archive_announcement(uuid), public.announcement_ack_rows(uuid)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION
+  public.can_see_thread(uuid), public.can_read_announcement(uuid),
+  public.create_thread(uuid, text, text, text), public.post_message(uuid, text), public.mark_thread_read(uuid),
+  public.set_thread_closed(uuid, boolean), public.thread_unread_counts(),
+  public.publish_announcement(uuid, text, text, text, boolean, date, uuid[]),
+  public.acknowledge_announcement(uuid), public.archive_announcement(uuid), public.announcement_ack_rows(uuid)
+  TO authenticated;
+
+-- ===== 20261213000005_billing.sql =====
+-- QSS Communication · Fase 4: planes, suscripciones, límites y consola del operador.
+-- El cobro lo hace Stripe; aquí vive el estado de la suscripción y se hacen cumplir los límites en la base de datos.
+
+-- ---------------------------------------------------------------------------
+-- Planes (los límites son datos, no código; el precio vive en Stripe)
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.plans (
+  code            text PRIMARY KEY CHECK (code ~ '^[a-z][a-z0-9_]{1,30}$'),
+  name            text NOT NULL,
+  max_externals   int  NOT NULL CHECK (max_externals > 0),
+  sort_order      int  NOT NULL DEFAULT 0,
+  purchasable     boolean NOT NULL DEFAULT true,
+  stripe_price_id text,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+-- Límites provisionales: "externos activos" = personas externas con acceso activo. Ajustar con el operador.
+INSERT INTO public.plans (code, name, max_externals, sort_order, purchasable) VALUES
+  ('trial',   'Prueba',  25,  0, false),
+  ('starter', 'Starter', 25,  1, true),
+  ('growth',  'Growth',  100, 2, true),
+  ('scale',   'Scale',   500, 3, true);
+
+CREATE TABLE public.subscriptions (
+  tenant_id              uuid PRIMARY KEY REFERENCES public.tenants(id) ON DELETE CASCADE,
+  plan_code              text NOT NULL REFERENCES public.plans(code) DEFAULT 'trial',
+  status                 text NOT NULL DEFAULT 'trialing' CHECK (status IN ('trialing', 'active', 'past_due', 'canceled', 'suspended')),
+  trial_ends_at          timestamptz,
+  current_period_end     timestamptz,
+  grace_ends_at          timestamptz,
+  cancel_at_period_end   boolean NOT NULL DEFAULT false,
+  stripe_customer_id     text UNIQUE,
+  stripe_subscription_id text UNIQUE,
+  last_event_at          timestamptz,
+  created_at             timestamptz NOT NULL DEFAULT now(),
+  updated_at             timestamptz NOT NULL DEFAULT now()
+);
+CREATE TRIGGER trg_subscriptions_touch BEFORE UPDATE ON public.subscriptions
+  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
+
+-- Registro de eventos de Stripe ya procesados (idempotencia). Solo lo toca el servidor.
+CREATE TABLE public.stripe_events (
+  id          text PRIMARY KEY,
+  type        text NOT NULL,
+  outcome     text,
+  received_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Operadores del producto (tú). Se dan de alta solo por SQL con clave de servicio; ningún cliente puede leer ni escribir esta tabla.
+CREATE TABLE public.platform_operators (
+  user_id    uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------------------
+-- Estado de la suscripción de cada empresa
+-- ---------------------------------------------------------------------------
+-- Toda empresa nueva nace con 14 días de prueba.
+CREATE FUNCTION public.start_trial()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  INSERT INTO public.subscriptions (tenant_id, plan_code, status, trial_ends_at)
+  VALUES (NEW.id, 'trial', 'trialing', now() + interval '14 days')
+  ON CONFLICT (tenant_id) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+-- Empresas que ya existían antes de esta migración.
+INSERT INTO public.subscriptions (tenant_id, plan_code, status, trial_ends_at)
+SELECT id, 'trial', 'trialing', now() + interval '14 days' FROM public.tenants
+ON CONFLICT (tenant_id) DO NOTHING;
+
+CREATE TRIGGER trg_tenants_start_trial AFTER INSERT ON public.tenants
+  FOR EACH ROW EXECUTE FUNCTION public.start_trial();
+
+-- 'full' = se puede crear y cambiar datos. 'restricted' = solo consultar (no se crean datos nuevos).
+CREATE FUNCTION public.tenant_access(p_tenant uuid)
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT COALESCE((
+    SELECT CASE
+      WHEN s.status = 'active' THEN 'full'
+      WHEN s.status = 'trialing' AND s.trial_ends_at > now() THEN 'full'
+      WHEN s.status = 'past_due' AND s.grace_ends_at > now() THEN 'full'
+      WHEN s.status = 'canceled' AND s.current_period_end > now() THEN 'full'
+      ELSE 'restricted' END
+    FROM public.subscriptions s WHERE s.tenant_id = p_tenant
+  ), 'restricted');
+$$;
+
+CREATE FUNCTION public.external_seats_used(p_tenant uuid)
+RETURNS int
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT count(*)::int FROM public.external_members m
+  JOIN public.external_companies c ON c.id = m.external_company_id
+  WHERE m.tenant_id = p_tenant AND m.status = 'active';
+$$;
+
+CREATE FUNCTION public.external_seats_max(p_tenant uuid)
+RETURNS int
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT COALESCE((SELECT p.max_externals FROM public.subscriptions s JOIN public.plans p ON p.code = s.plan_code WHERE s.tenant_id = p_tenant), 0);
+$$;
+
+-- Bloquea crear datos nuevos cuando la suscripción no está al corriente.
+CREATE FUNCTION public.enforce_tenant_writable()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF public.tenant_access(NEW.tenant_id) <> 'full' THEN
+    RAISE EXCEPTION 'La suscripción no está activa: no se pueden crear datos nuevos. Renueva tu plan para continuar.' USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+-- Límite de externos activos del plan.
+CREATE FUNCTION public.enforce_external_limit()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_used    int;
+  v_pending int := 0;
+  v_max     int := public.external_seats_max(NEW.tenant_id);
+BEGIN
+  IF TG_TABLE_NAME = 'invitations' THEN
+    -- Las invitaciones pendientes ya reservan un lugar.
+    SELECT count(*)::int INTO v_pending FROM public.invitations
+    WHERE tenant_id = NEW.tenant_id AND kind = 'external' AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now();
+  END IF;
+  v_used := public.external_seats_used(NEW.tenant_id);
+  IF v_used + v_pending + 1 > v_max THEN
+    RAISE EXCEPTION 'Llegaste al límite de tu plan (% externos activos). Cambia de plan para agregar más.', v_max USING ERRCODE = '53400';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_writable_external_companies BEFORE INSERT ON public.external_companies FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_external_members   BEFORE INSERT ON public.external_members   FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_invitations        BEFORE INSERT ON public.invitations        FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_documents          BEFORE INSERT ON public.external_documents FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_document_types     BEFORE INSERT ON public.document_types     FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_threads            BEFORE INSERT ON public.threads            FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_messages           BEFORE INSERT ON public.messages           FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_announcements      BEFORE INSERT ON public.announcements      FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+
+CREATE TRIGGER trg_limit_external_members BEFORE INSERT ON public.external_members
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_external_limit();
+CREATE TRIGGER trg_limit_external_reactivate BEFORE UPDATE OF status ON public.external_members
+  FOR EACH ROW WHEN (NEW.status = 'active' AND OLD.status <> 'active') EXECUTE FUNCTION public.enforce_external_limit();
+CREATE TRIGGER trg_limit_external_invitations BEFORE INSERT ON public.invitations
+  FOR EACH ROW WHEN (NEW.kind = 'external') EXECUTE FUNCTION public.enforce_external_limit();
+
+-- Refleja el estado de la suscripción en tenants.status (informativo).
+CREATE FUNCTION public.mirror_tenant_status()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  UPDATE public.tenants SET status = CASE NEW.status
+    WHEN 'trialing' THEN 'trial' WHEN 'active' THEN 'active' WHEN 'past_due' THEN 'past_due'
+    WHEN 'canceled' THEN 'cancelled' ELSE 'suspended' END
+  WHERE id = NEW.tenant_id;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER trg_subscriptions_mirror AFTER INSERT OR UPDATE OF status ON public.subscriptions
+  FOR EACH ROW EXECUTE FUNCTION public.mirror_tenant_status();
+
+-- Resumen para la pantalla «Plan y facturación» (lo ve todo el personal de la empresa).
+CREATE FUNCTION public.billing_overview(p_tenant uuid)
+RETURNS TABLE (
+  plan_code text, plan_name text, status text, access text, trial_ends_at timestamptz,
+  current_period_end timestamptz, grace_ends_at timestamptz, cancel_at_period_end boolean,
+  max_externals int, used_externals int, can_manage boolean, has_billing boolean
+)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT s.plan_code, p.name, s.status, public.tenant_access(s.tenant_id), s.trial_ends_at,
+         s.current_period_end, s.grace_ends_at, s.cancel_at_period_end,
+         p.max_externals, public.external_seats_used(s.tenant_id),
+         public.has_tenant_role(s.tenant_id, ARRAY['admin']), s.stripe_customer_id IS NOT NULL
+  FROM public.subscriptions s JOIN public.plans p ON p.code = s.plan_code
+  WHERE s.tenant_id = p_tenant AND public.is_tenant_member(p_tenant);
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Eventos de Stripe (solo service_role). Idempotente y tolerante a eventos fuera de orden.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.apply_billing_event(
+  p_event_id text, p_type text, p_created timestamptz,
+  p_tenant uuid, p_customer text, p_subscription text, p_patch jsonb
+) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_rows   int;
+  v_tenant uuid := p_tenant;
+  v_sub    public.subscriptions%ROWTYPE;
+  v_status text;
+  v_plan   text;
+  v_outcome text;
+BEGIN
+  INSERT INTO public.stripe_events (id, type) VALUES (p_event_id, p_type) ON CONFLICT (id) DO NOTHING;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows = 0 THEN
+    RETURN 'duplicate';
+  END IF;
+
+  IF v_tenant IS NULL AND p_subscription IS NOT NULL THEN
+    SELECT tenant_id INTO v_tenant FROM public.subscriptions WHERE stripe_subscription_id = p_subscription;
+  END IF;
+  IF v_tenant IS NULL AND p_customer IS NOT NULL THEN
+    SELECT tenant_id INTO v_tenant FROM public.subscriptions WHERE stripe_customer_id = p_customer;
+  END IF;
+  SELECT * INTO v_sub FROM public.subscriptions WHERE tenant_id = v_tenant FOR UPDATE;
+  IF NOT FOUND THEN
+    UPDATE public.stripe_events SET outcome = 'unknown_tenant' WHERE id = p_event_id;
+    RETURN 'unknown_tenant';
+  END IF;
+
+  -- Una empresa no puede quedar enlazada a la suscripción o cliente de Stripe de otra. Solo se acepta una
+  -- suscripción distinta si la anterior ya estaba cancelada (por ejemplo, al volver a contratar).
+  IF (v_sub.stripe_subscription_id IS NOT NULL AND p_subscription IS NOT NULL AND v_sub.stripe_subscription_id <> p_subscription
+      AND v_sub.status <> 'canceled')
+     OR (p_customer IS NOT NULL AND EXISTS (SELECT 1 FROM public.subscriptions o WHERE o.stripe_customer_id = p_customer AND o.tenant_id <> v_tenant))
+     OR (p_subscription IS NOT NULL AND EXISTS (SELECT 1 FROM public.subscriptions o WHERE o.stripe_subscription_id = p_subscription AND o.tenant_id <> v_tenant))
+     OR (v_sub.stripe_customer_id IS NOT NULL AND p_customer IS NOT NULL AND v_sub.stripe_customer_id <> p_customer) THEN
+    UPDATE public.stripe_events SET outcome = 'mismatch' WHERE id = p_event_id;
+    RETURN 'mismatch';
+  END IF;
+
+  IF v_sub.last_event_at IS NOT NULL AND p_created < v_sub.last_event_at THEN
+    UPDATE public.stripe_events SET outcome = 'stale' WHERE id = p_event_id;
+    RETURN 'stale';
+  END IF;
+
+  v_status := p_patch ->> 'status';
+  v_plan := p_patch ->> 'plan_code';
+  IF (v_status IS NOT NULL AND v_status NOT IN ('trialing', 'active', 'past_due', 'canceled', 'suspended'))
+     OR (v_plan IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.plans WHERE code = v_plan)) THEN
+    UPDATE public.stripe_events SET outcome = 'invalid' WHERE id = p_event_id;
+    RETURN 'invalid';
+  END IF;
+  -- Un operador puede suspender a mano: un evento de pago no levanta esa suspensión.
+  IF v_sub.status = 'suspended' AND v_status IS NOT NULL THEN
+    v_status := NULL;
+  END IF;
+
+  UPDATE public.subscriptions SET
+    plan_code = COALESCE(v_plan, plan_code),
+    status = COALESCE(v_status, status),
+    current_period_end = CASE WHEN p_patch ? 'current_period_end' THEN (p_patch ->> 'current_period_end')::timestamptz ELSE current_period_end END,
+    cancel_at_period_end = CASE WHEN p_patch ? 'cancel_at_period_end' THEN (p_patch ->> 'cancel_at_period_end')::boolean ELSE cancel_at_period_end END,
+    grace_ends_at = CASE
+      WHEN v_status = 'past_due' AND status <> 'past_due' THEN p_created + make_interval(days => COALESCE((p_patch ->> 'grace_days')::int, 7))
+      WHEN v_status IN ('active', 'trialing', 'canceled') THEN NULL
+      ELSE grace_ends_at END,
+    stripe_customer_id = COALESCE(p_customer, stripe_customer_id),
+    stripe_subscription_id = COALESCE(p_subscription, stripe_subscription_id),
+    last_event_at = p_created
+  WHERE tenant_id = v_tenant;
+
+  v_outcome := 'applied';
+  UPDATE public.stripe_events SET outcome = v_outcome WHERE id = p_event_id;
+  RETURN v_outcome;
+END;
+$$;
+
+-- Vincula el cliente de Stripe a la empresa (al crear la sesión de pago).
+CREATE FUNCTION public.set_stripe_customer(p_tenant uuid, p_customer text)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  UPDATE public.subscriptions SET stripe_customer_id = p_customer WHERE tenant_id = p_tenant AND stripe_customer_id IS NULL;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Consola del operador
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.is_platform_operator()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.platform_operators WHERE user_id = auth.uid());
+$$;
+
+CREATE FUNCTION public.operator_overview()
+RETURNS TABLE (
+  tenant_id uuid, name text, slug text, created_at timestamptz, plan_code text, status text, access text,
+  trial_ends_at timestamptz, current_period_end timestamptz, externals_active int, companies int, staff int
+)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_platform_operator() THEN
+    RAISE EXCEPTION 'Solo para operadores' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT t.id, t.name, t.slug, t.created_at, s.plan_code, s.status, public.tenant_access(t.id), s.trial_ends_at, s.current_period_end,
+         public.external_seats_used(t.id),
+         (SELECT count(*)::int FROM public.external_companies c WHERE c.tenant_id = t.id),
+         (SELECT count(*)::int FROM public.tenant_members m WHERE m.tenant_id = t.id)
+  FROM public.tenants t JOIN public.subscriptions s ON s.tenant_id = t.id
+  ORDER BY t.created_at DESC;
+END;
+$$;
+
+CREATE FUNCTION public.operator_update_subscription(
+  p_tenant uuid, p_plan text, p_status text, p_trial_ends timestamptz, p_note text
+) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_platform_operator() THEN
+    RAISE EXCEPTION 'Solo para operadores' USING ERRCODE = '42501';
+  END IF;
+  IF char_length(trim(coalesce(p_note, ''))) < 3 THEN
+    RAISE EXCEPTION 'Anota el motivo del cambio' USING ERRCODE = '22023';
+  END IF;
+  IF p_plan IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.plans WHERE code = p_plan) THEN
+    RAISE EXCEPTION 'Plan inexistente' USING ERRCODE = '22023';
+  END IF;
+  IF p_status IS NOT NULL AND p_status NOT IN ('trialing', 'active', 'past_due', 'canceled', 'suspended') THEN
+    RAISE EXCEPTION 'Estado inválido' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.subscriptions SET
+    plan_code = COALESCE(p_plan, plan_code),
+    status = COALESCE(p_status, status),
+    trial_ends_at = COALESCE(p_trial_ends, trial_ends_at),
+    grace_ends_at = CASE WHEN p_status IN ('active', 'trialing', 'canceled', 'suspended') THEN NULL ELSE grace_ends_at END
+  WHERE tenant_id = p_tenant;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Empresa no encontrada' USING ERRCODE = 'P0002';
+  END IF;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (p_tenant, auth.uid(), 'operator.subscription_updated', 'subscription', p_tenant::text,
+          jsonb_build_object('plan', p_plan, 'status', p_status, 'trial_ends_at', p_trial_ends, 'note', left(trim(p_note), 300)));
+END;
+$$;
+
+CREATE FUNCTION public.operator_list_plans()
+RETURNS TABLE (code text, name text, max_externals int, purchasable boolean, stripe_price_id text)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_platform_operator() THEN
+    RAISE EXCEPTION 'Solo para operadores' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY SELECT p.code, p.name, p.max_externals, p.purchasable, p.stripe_price_id FROM public.plans p ORDER BY p.sort_order;
+END;
+$$;
+
+CREATE FUNCTION public.operator_update_plan(p_code text, p_max_externals int, p_price_id text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_platform_operator() THEN
+    RAISE EXCEPTION 'Solo para operadores' USING ERRCODE = '42501';
+  END IF;
+  IF p_max_externals IS NOT NULL AND p_max_externals < 1 THEN
+    RAISE EXCEPTION 'El límite debe ser al menos 1' USING ERRCODE = '22023';
+  END IF;
+  IF p_price_id IS NOT NULL AND p_price_id !~ '^price_[A-Za-z0-9]+$' THEN
+    RAISE EXCEPTION 'El identificador de precio de Stripe debe empezar con price_' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.plans SET max_externals = COALESCE(p_max_externals, max_externals),
+    stripe_price_id = CASE WHEN p_price_id IS NULL THEN stripe_price_id ELSE p_price_id END
+  WHERE code = p_code;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Plan inexistente' USING ERRCODE = 'P0002';
+  END IF;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- RLS y privilegios
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.plans              ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subscriptions      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stripe_events      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_operators ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.plans              FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.subscriptions      FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.stripe_events      FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_operators FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY plans_select ON public.plans FOR SELECT TO authenticated USING (true);
+CREATE POLICY subscriptions_select ON public.subscriptions FOR SELECT TO authenticated USING (public.is_tenant_member(tenant_id));
+-- stripe_events y platform_operators: sin políticas = ningún cliente puede leer ni escribir.
+
+REVOKE ALL ON public.plans, public.subscriptions, public.stripe_events, public.platform_operators FROM PUBLIC, anon, authenticated;
+GRANT SELECT (code, name, max_externals, sort_order, purchasable) ON public.plans TO authenticated;
+GRANT SELECT (tenant_id, plan_code, status, trial_ends_at, current_period_end, grace_ends_at, cancel_at_period_end) ON public.subscriptions TO authenticated;
+
+REVOKE ALL ON FUNCTION public.start_trial(), public.enforce_tenant_writable(), public.enforce_external_limit(),
+  public.mirror_tenant_status(), public.tenant_access(uuid), public.external_seats_used(uuid), public.external_seats_max(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.billing_overview(uuid), public.is_platform_operator(), public.operator_overview(),
+  public.operator_update_subscription(uuid, text, text, timestamptz, text), public.operator_list_plans(),
+  public.operator_update_plan(text, int, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.billing_overview(uuid), public.is_platform_operator(), public.operator_overview(),
+  public.operator_update_subscription(uuid, text, text, timestamptz, text), public.operator_list_plans(),
+  public.operator_update_plan(text, int, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.apply_billing_event(text, text, timestamptz, uuid, text, text, jsonb),
+  public.set_stripe_customer(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.apply_billing_event(text, text, timestamptz, uuid, text, text, jsonb),
+  public.set_stripe_customer(uuid, text) TO service_role;
+
+-- ===== 20261213000006_field_work.sql =====
+-- QSS Communication · Fase 5: trabajo en campo (solicitudes, check-in/out, evidencias, reporte firmado, revisión).
+-- Todas las escrituras pasan por funciones; las tablas solo se pueden leer.
+
+ALTER TABLE public.notifications DROP CONSTRAINT notifications_kind_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_kind_check
+  CHECK (kind IN ('message', 'announcement', 'document_review', 'document_alert', 'work'));
+ALTER TABLE public.notifications DROP CONSTRAINT notifications_target_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_target_check
+  CHECK (target IN ('messages', 'announcements', 'documents', 'work'));
+
+-- ---------------------------------------------------------------------------
+-- Tablas
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.work_requests (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id           uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  external_company_id uuid NOT NULL REFERENCES public.external_companies(id) ON DELETE CASCADE,
+  title               text NOT NULL CHECK (char_length(title) BETWEEN 3 AND 160),
+  description         text NOT NULL DEFAULT '' CHECK (char_length(description) <= 4000),
+  location            text NOT NULL DEFAULT '' CHECK (char_length(location) <= 200),
+  priority            text NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+  due_on              date,
+  checklist           jsonb NOT NULL DEFAULT '[]'::jsonb,
+  requires_evidence   boolean NOT NULL DEFAULT true,
+  external_ref        text CHECK (external_ref IS NULL OR char_length(external_ref) <= 100),
+  status              text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'assigned', 'in_progress', 'submitted', 'rework', 'completed', 'canceled')),
+  assigned_member_id  uuid REFERENCES public.external_members(id) ON DELETE SET NULL,
+  assigned_at         timestamptz,
+  check_in_at         timestamptz,
+  check_out_at        timestamptz,
+  completed_at        timestamptz,
+  created_by          uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  updated_at          timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_work_requests_tenant ON public.work_requests(tenant_id, status, created_at DESC);
+CREATE INDEX idx_work_requests_company ON public.work_requests(external_company_id, status);
+CREATE INDEX idx_work_requests_member ON public.work_requests(assigned_member_id);
+
+CREATE TABLE public.work_events (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  request_id  uuid NOT NULL REFERENCES public.work_requests(id) ON DELETE CASCADE,
+  tenant_id   uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  kind        text NOT NULL,
+  actor_id    uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  lat         double precision CHECK (lat BETWEEN -90 AND 90),
+  lng         double precision CHECK (lng BETWEEN -180 AND 180),
+  note        text NOT NULL DEFAULT '',
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_work_events_request ON public.work_events(request_id, created_at);
+
+CREATE TABLE public.work_evidence (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  request_id  uuid NOT NULL REFERENCES public.work_requests(id) ON DELETE CASCADE,
+  tenant_id   uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  file_path   text NOT NULL UNIQUE,
+  file_name   text NOT NULL,
+  mime_type   text NOT NULL,
+  size_bytes  int NOT NULL,
+  caption     text NOT NULL DEFAULT '' CHECK (char_length(caption) <= 300),
+  uploaded_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_work_evidence_request ON public.work_evidence(request_id);
+
+CREATE TABLE public.work_reports (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  request_id    uuid NOT NULL REFERENCES public.work_requests(id) ON DELETE CASCADE,
+  tenant_id     uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  attempt       int NOT NULL,
+  summary       text NOT NULL CHECK (char_length(summary) BETWEEN 10 AND 4000),
+  checklist     jsonb NOT NULL DEFAULT '[]'::jsonb,
+  signer_name   text NOT NULL CHECK (char_length(signer_name) BETWEEN 2 AND 120),
+  signature_png text NOT NULL,
+  submitted_by  uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  submitted_at  timestamptz NOT NULL DEFAULT now(),
+  decision      text CHECK (decision IN ('approved', 'rejected')),
+  review_note   text NOT NULL DEFAULT '',
+  reviewed_by   uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  reviewed_at   timestamptz,
+  UNIQUE (request_id, attempt)
+);
+
+-- Un técnico solo hace trabajo nuevo si cumple: cuenta como "Apto" la empresa externa y la persona.
+CREATE FUNCTION public.member_is_apt(p_tenant uuid, p_company uuid, p_member uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT NOT EXISTS (
+    SELECT 1 FROM public.compliance_items(p_tenant) i
+    WHERE i.company_id = p_company AND (i.member_id IS NULL OR i.member_id = p_member)
+      AND i.state NOT IN ('valid', 'expiring')
+  );
+$$;
+
+CREATE FUNCTION public.can_upload_evidence_path(p_name text)
+RETURNS boolean
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_parts text[] := string_to_array(p_name, '/');
+  v_tenant uuid;
+  v_company uuid;
+BEGIN
+  IF array_length(v_parts, 1) IS DISTINCT FROM 3
+     OR v_parts[1] !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR v_parts[2] !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     OR v_parts[3] !~ '^[A-Za-z0-9._-]{1,200}$' THEN
+    RETURN false;
+  END IF;
+  v_tenant := v_parts[1]::uuid;
+  v_company := v_parts[2]::uuid;
+  IF NOT EXISTS (SELECT 1 FROM public.external_companies WHERE id = v_company AND tenant_id = v_tenant AND status = 'active') THEN
+    RETURN false;
+  END IF;
+  RETURN public.external_role(v_company) IN ('ext_admin', 'ext_technician');
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Almacenamiento de evidencias (privado, JPG / PNG / PDF hasta 10 MB)
+-- ---------------------------------------------------------------------------
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('evidence', 'evidence', false, 10485760, ARRAY['application/pdf', 'image/jpeg', 'image/png'])
+ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = 10485760,
+  allowed_mime_types = ARRAY['application/pdf', 'image/jpeg', 'image/png'];
+
+CREATE POLICY evidence_insert ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id = 'evidence' AND public.can_upload_evidence_path(name));
+CREATE POLICY evidence_select ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'evidence'
+    AND (owner_id = auth.uid()::text OR EXISTS (SELECT 1 FROM public.work_evidence e WHERE e.file_path = storage.objects.name))
+  );
+CREATE POLICY evidence_delete_orphan ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'evidence' AND owner_id = auth.uid()::text
+    AND NOT EXISTS (SELECT 1 FROM public.work_evidence e WHERE e.file_path = storage.objects.name)
+  );
+
+-- ---------------------------------------------------------------------------
+-- RLS (solo lectura desde el cliente)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.work_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.work_events   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.work_evidence ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.work_reports  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.work_requests FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.work_events   FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.work_evidence FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.work_reports  FORCE ROW LEVEL SECURITY;
+
+-- Personal: todo. Responsable y lector externos: lo de su empresa. Técnico: solo lo que tiene asignado.
+CREATE POLICY work_requests_select ON public.work_requests FOR SELECT TO authenticated
+  USING (
+    public.is_tenant_member(tenant_id)
+    OR public.external_role(external_company_id) IN ('ext_admin', 'ext_viewer')
+    OR (public.external_role(external_company_id) = 'ext_technician'
+        AND assigned_member_id IN (SELECT id FROM public.external_members WHERE user_id = auth.uid()))
+  );
+CREATE POLICY work_events_select ON public.work_events FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.work_requests r WHERE r.id = request_id));
+CREATE POLICY work_evidence_select ON public.work_evidence FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.work_requests r WHERE r.id = request_id));
+CREATE POLICY work_reports_select ON public.work_reports FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.work_requests r WHERE r.id = request_id));
+
+CREATE TRIGGER trg_writable_work_requests BEFORE INSERT ON public.work_requests
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+
+-- ---------------------------------------------------------------------------
+-- Funciones
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.work_log(p_request uuid, p_tenant uuid, p_kind text, p_lat double precision, p_lng double precision, p_note text)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  INSERT INTO public.work_events (request_id, tenant_id, kind, actor_id, lat, lng, note)
+  VALUES (p_request, p_tenant, p_kind, auth.uid(), p_lat, p_lng, left(coalesce(p_note, ''), 500));
+$$;
+
+CREATE FUNCTION public.work_notify_staff(p_tenant uuid, p_title text, p_body text, p_request uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT user_id FROM public.tenant_members WHERE tenant_id = p_tenant AND role IN ('admin', 'coordinator') AND user_id <> COALESCE(auth.uid(), '00000000-0000-0000-0000-000000000000') LOOP
+    PERFORM public.notify(p_tenant, r.user_id, 'work', p_title, p_body, 'work', p_request);
+  END LOOP;
+END;
+$$;
+
+CREATE FUNCTION public.create_work_request(
+  p_company uuid, p_title text, p_description text, p_location text, p_priority text,
+  p_due_on date, p_checklist text[], p_ref text
+) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_tenant uuid;
+  v_id uuid;
+  v_items jsonb;
+  r record;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.external_companies WHERE id = p_company AND status = 'active';
+  IF NOT FOUND THEN RAISE EXCEPTION 'Empresa externa no disponible' USING ERRCODE = 'P0002'; END IF;
+  IF NOT public.has_tenant_role(v_tenant, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'No tienes permiso para crear solicitudes' USING ERRCODE = '42501';
+  END IF;
+  IF p_priority NOT IN ('low', 'normal', 'high', 'urgent') THEN RAISE EXCEPTION 'Prioridad inválida' USING ERRCODE = '22023'; END IF;
+  IF cardinality(coalesce(p_checklist, ARRAY[]::text[])) > 20 THEN RAISE EXCEPTION 'Máximo 20 puntos de revisión' USING ERRCODE = '22023'; END IF;
+  SELECT coalesce(jsonb_agg(left(trim(x), 200)), '[]'::jsonb) INTO v_items
+  FROM unnest(coalesce(p_checklist, ARRAY[]::text[])) x WHERE char_length(trim(x)) > 0;
+
+  INSERT INTO public.work_requests (tenant_id, external_company_id, title, description, location, priority, due_on, checklist, external_ref, created_by)
+  VALUES (v_tenant, p_company, trim(p_title), trim(coalesce(p_description, '')), trim(coalesce(p_location, '')), p_priority, p_due_on, v_items, nullif(trim(coalesce(p_ref, '')), ''), auth.uid())
+  RETURNING id INTO v_id;
+  PERFORM public.work_log(v_id, v_tenant, 'created', NULL, NULL, '');
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (v_tenant, auth.uid(), 'work.created', 'work_request', v_id::text, jsonb_build_object('company', p_company, 'title', trim(p_title)));
+  FOR r IN SELECT user_id FROM public.external_members WHERE external_company_id = p_company AND role = 'ext_admin' AND status = 'active' LOOP
+    PERFORM public.notify(v_tenant, r.user_id, 'work', 'Nueva solicitud: ' || trim(p_title), 'Asigna a un técnico.', 'work', v_id);
+  END LOOP;
+  RETURN v_id;
+END;
+$$;
+
+-- Personas a las que se puede asignar, con su estado "Apto".
+CREATE FUNCTION public.work_assignees(p_company uuid)
+RETURNS TABLE (member_id uuid, name text, role text, apt boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_tenant uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.external_companies WHERE id = p_company;
+  IF v_tenant IS NULL OR NOT (public.has_tenant_role(v_tenant, ARRAY['admin', 'coordinator']) OR COALESCE(public.external_role(p_company) = 'ext_admin', false)) THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+    SELECT m.id, COALESCE(NULLIF(p.full_name, ''), p.email), m.role, public.member_is_apt(v_tenant, p_company, m.id)
+    FROM public.external_members m JOIN public.profiles p ON p.id = m.user_id
+    WHERE m.external_company_id = p_company AND m.status = 'active' AND m.role IN ('ext_admin', 'ext_technician')
+    ORDER BY 2;
+END;
+$$;
+
+CREATE FUNCTION public.assign_work_request(p_request uuid, p_member uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  m public.external_members;
+BEGIN
+  SELECT * INTO w FROM public.work_requests WHERE id = p_request FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Solicitud no encontrada' USING ERRCODE = 'P0002'; END IF;
+  IF NOT (public.has_tenant_role(w.tenant_id, ARRAY['admin', 'coordinator']) OR COALESCE(public.external_role(w.external_company_id) = 'ext_admin', false)) THEN
+    RAISE EXCEPTION 'No tienes permiso para asignar' USING ERRCODE = '42501';
+  END IF;
+  IF w.status NOT IN ('open', 'assigned') THEN RAISE EXCEPTION 'La solicitud ya no se puede reasignar' USING ERRCODE = '55000'; END IF;
+  SELECT * INTO m FROM public.external_members WHERE id = p_member AND external_company_id = w.external_company_id AND status = 'active' AND role IN ('ext_admin', 'ext_technician');
+  IF NOT FOUND THEN RAISE EXCEPTION 'Persona no disponible para asignar' USING ERRCODE = '22023'; END IF;
+  IF NOT public.member_is_apt(w.tenant_id, w.external_company_id, m.id) THEN
+    RAISE EXCEPTION 'No se puede asignar: faltan documentos vigentes (no es Apto)' USING ERRCODE = '55000';
+  END IF;
+  UPDATE public.work_requests SET status = 'assigned', assigned_member_id = m.id, assigned_at = now(), updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'assigned', NULL, NULL, m.id::text);
+  PERFORM public.notify(w.tenant_id, m.user_id, 'work', 'Trabajo asignado: ' || w.title, w.location, 'work', w.id);
+END;
+$$;
+
+-- Devuelve la solicitud asignada a quien llama, bloqueada; falla si no corresponde.
+CREATE FUNCTION public.work_for_assignee(p_request uuid)
+RETURNS public.work_requests
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE w public.work_requests;
+BEGIN
+  SELECT * INTO w FROM public.work_requests WHERE id = p_request FOR UPDATE;
+  IF NOT FOUND OR NOT EXISTS (
+    SELECT 1 FROM public.external_members m JOIN public.external_companies c ON c.id = m.external_company_id
+    WHERE m.id = w.assigned_member_id AND m.user_id = auth.uid() AND m.status = 'active' AND c.status = 'active'
+  ) THEN
+    RAISE EXCEPTION 'Solicitud no encontrada' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN w;
+END;
+$$;
+
+CREATE FUNCTION public.work_check_geo(p_lat double precision, p_lng double precision)
+RETURNS void LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF (p_lat IS NULL) <> (p_lng IS NULL) OR p_lat NOT BETWEEN -90 AND 90 OR p_lng NOT BETWEEN -180 AND 180 THEN
+    RAISE EXCEPTION 'Ubicación inválida' USING ERRCODE = '22023';
+  END IF;
+END;
+$$;
+
+CREATE FUNCTION public.work_check_in(p_request uuid, p_lat double precision, p_lng double precision)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE w public.work_requests;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  PERFORM public.work_check_geo(p_lat, p_lng);
+  IF w.status <> 'assigned' THEN RAISE EXCEPTION 'No puedes registrar entrada en este estado' USING ERRCODE = '55000'; END IF;
+  -- Los documentos pudieron vencer desde que se asignó.
+  IF NOT public.member_is_apt(w.tenant_id, w.external_company_id, w.assigned_member_id) THEN
+    RAISE EXCEPTION 'No puedes iniciar: tienes documentos vencidos o faltantes (no eres Apto)' USING ERRCODE = '55000';
+  END IF;
+  UPDATE public.work_requests SET status = 'in_progress', check_in_at = now(), updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'check_in', p_lat, p_lng, '');
+END;
+$$;
+
+CREATE FUNCTION public.work_check_out(p_request uuid, p_lat double precision, p_lng double precision)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE w public.work_requests;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  PERFORM public.work_check_geo(p_lat, p_lng);
+  IF w.status <> 'in_progress' OR w.check_out_at IS NOT NULL THEN RAISE EXCEPTION 'No puedes registrar salida en este estado' USING ERRCODE = '55000'; END IF;
+  UPDATE public.work_requests SET check_out_at = now(), updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'check_out', p_lat, p_lng, '');
+END;
+$$;
+
+CREATE FUNCTION public.work_add_evidence(p_request uuid, p_path text, p_name text, p_mime text, p_size int, p_caption text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_id uuid;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  IF w.status NOT IN ('in_progress', 'rework') THEN RAISE EXCEPTION 'Ya no se pueden agregar evidencias' USING ERRCODE = '55000'; END IF;
+  IF p_path !~ ('^' || w.tenant_id::text || '/' || w.external_company_id::text || '/[A-Za-z0-9._-]{1,200}$') THEN
+    RAISE EXCEPTION 'Ruta de archivo inválida' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'evidence' AND name = p_path) THEN
+    RAISE EXCEPTION 'El archivo no se subió correctamente' USING ERRCODE = '22023';
+  END IF;
+  IF p_mime NOT IN ('application/pdf', 'image/jpeg', 'image/png') THEN RAISE EXCEPTION 'Solo se aceptan PDF, JPG o PNG' USING ERRCODE = '22023'; END IF;
+  IF p_size IS NULL OR p_size < 1 OR p_size > 10485760 THEN RAISE EXCEPTION 'El archivo debe pesar hasta 10 MB' USING ERRCODE = '22023'; END IF;
+  IF (SELECT count(*) FROM public.work_evidence WHERE request_id = w.id) >= 30 THEN RAISE EXCEPTION 'Máximo 30 evidencias por trabajo' USING ERRCODE = '22023'; END IF;
+  INSERT INTO public.work_evidence (request_id, tenant_id, file_path, file_name, mime_type, size_bytes, caption, uploaded_by)
+  VALUES (w.id, w.tenant_id, p_path, left(trim(p_name), 200), p_mime, p_size, left(trim(coalesce(p_caption, '')), 300), auth.uid())
+  RETURNING id INTO v_id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'evidence', NULL, NULL, left(trim(p_name), 200));
+  RETURN v_id;
+END;
+$$;
+
+CREATE FUNCTION public.submit_work_report(p_request uuid, p_summary text, p_checklist jsonb, p_signer text, p_signature text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_attempt int;
+  v_item jsonb;
+  v_n int;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  IF NOT ((w.status = 'in_progress' AND w.check_out_at IS NOT NULL) OR w.status = 'rework') THEN
+    RAISE EXCEPTION 'Registra tu salida antes de enviar el reporte' USING ERRCODE = '55000';
+  END IF;
+  IF char_length(trim(coalesce(p_summary, ''))) < 10 OR char_length(trim(p_summary)) > 4000 THEN
+    RAISE EXCEPTION 'El resumen debe tener entre 10 y 4000 caracteres' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(trim(coalesce(p_signer, ''))) < 2 OR char_length(trim(p_signer)) > 120 THEN
+    RAISE EXCEPTION 'Escribe el nombre de quien firma' USING ERRCODE = '22023';
+  END IF;
+  IF p_signature IS NULL OR p_signature !~ '^data:image/png;base64,[A-Za-z0-9+/=]+$' OR char_length(p_signature) > 150000 THEN
+    RAISE EXCEPTION 'Firma inválida' USING ERRCODE = '22023';
+  END IF;
+  v_n := jsonb_array_length(w.checklist);
+  IF jsonb_typeof(p_checklist) IS DISTINCT FROM 'array' OR jsonb_array_length(p_checklist) <> v_n THEN
+    RAISE EXCEPTION 'La lista de revisión no coincide con la solicitud' USING ERRCODE = '22023';
+  END IF;
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_checklist) LOOP
+    IF jsonb_typeof(v_item -> 'done') IS DISTINCT FROM 'boolean' THEN
+      RAISE EXCEPTION 'La lista de revisión no coincide con la solicitud' USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+  IF w.requires_evidence AND NOT EXISTS (SELECT 1 FROM public.work_evidence WHERE request_id = w.id) THEN
+    RAISE EXCEPTION 'Agrega al menos una evidencia (foto o PDF)' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT coalesce(max(attempt), 0) + 1 INTO v_attempt FROM public.work_reports WHERE request_id = w.id;
+  INSERT INTO public.work_reports (request_id, tenant_id, attempt, summary, checklist, signer_name, signature_png, submitted_by)
+  SELECT w.id, w.tenant_id, v_attempt, trim(p_summary),
+         (SELECT coalesce(jsonb_agg(jsonb_build_object('text', c.t, 'done', (p_checklist -> (c.i - 1)::int ->> 'done')::boolean) ORDER BY c.i), '[]'::jsonb)
+          FROM jsonb_array_elements_text(w.checklist) WITH ORDINALITY AS c(t, i)),
+         trim(p_signer), p_signature, auth.uid();
+  UPDATE public.work_requests SET status = 'submitted', updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'report_submitted', NULL, NULL, 'intento ' || v_attempt);
+  PERFORM public.work_notify_staff(w.tenant_id, 'Reporte por revisar: ' || w.title, trim(p_summary), w.id);
+END;
+$$;
+
+CREATE FUNCTION public.review_work_request(p_request uuid, p_decision text, p_note text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_user uuid;
+BEGIN
+  SELECT * INTO w FROM public.work_requests WHERE id = p_request FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Solicitud no encontrada' USING ERRCODE = 'P0002'; END IF;
+  IF NOT public.has_tenant_role(w.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'No tienes permiso para revisar' USING ERRCODE = '42501';
+  END IF;
+  IF w.status <> 'submitted' THEN RAISE EXCEPTION 'No hay un reporte por revisar' USING ERRCODE = '55000'; END IF;
+  IF p_decision NOT IN ('approved', 'rejected') THEN RAISE EXCEPTION 'Decisión inválida' USING ERRCODE = '22023'; END IF;
+  IF p_decision = 'rejected' AND char_length(trim(coalesce(p_note, ''))) < 3 THEN
+    RAISE EXCEPTION 'Explica qué hay que corregir' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.work_reports SET decision = p_decision, review_note = left(trim(coalesce(p_note, '')), 500), reviewed_by = auth.uid(), reviewed_at = now()
+  WHERE request_id = w.id AND decision IS NULL;
+  UPDATE public.work_requests
+  SET status = CASE WHEN p_decision = 'approved' THEN 'completed' ELSE 'rework' END,
+      completed_at = CASE WHEN p_decision = 'approved' THEN now() END, updated_at = now()
+  WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'review_' || p_decision, NULL, NULL, left(trim(coalesce(p_note, '')), 500));
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (w.tenant_id, auth.uid(), 'work.' || p_decision, 'work_request', w.id::text, jsonb_build_object('title', w.title));
+  SELECT user_id INTO v_user FROM public.external_members WHERE id = w.assigned_member_id;
+  IF v_user IS NOT NULL THEN
+    PERFORM public.notify(w.tenant_id, v_user, 'work',
+      CASE WHEN p_decision = 'approved' THEN 'Trabajo aprobado: ' ELSE 'Trabajo con correcciones: ' END || w.title,
+      left(trim(coalesce(p_note, '')), 300), 'work', w.id);
+  END IF;
+END;
+$$;
+
+CREATE FUNCTION public.cancel_work_request(p_request uuid, p_note text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_user uuid;
+BEGIN
+  SELECT * INTO w FROM public.work_requests WHERE id = p_request FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Solicitud no encontrada' USING ERRCODE = 'P0002'; END IF;
+  IF NOT public.has_tenant_role(w.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'No tienes permiso para cancelar' USING ERRCODE = '42501';
+  END IF;
+  IF w.status IN ('completed', 'canceled') THEN RAISE EXCEPTION 'La solicitud ya está cerrada' USING ERRCODE = '55000'; END IF;
+  IF char_length(trim(coalesce(p_note, ''))) < 3 THEN RAISE EXCEPTION 'Indica el motivo' USING ERRCODE = '22023'; END IF;
+  UPDATE public.work_requests SET status = 'canceled', updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'canceled', NULL, NULL, left(trim(p_note), 500));
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (w.tenant_id, auth.uid(), 'work.canceled', 'work_request', w.id::text, jsonb_build_object('title', w.title, 'note', left(trim(p_note), 500)));
+  SELECT user_id INTO v_user FROM public.external_members WHERE id = w.assigned_member_id;
+  IF v_user IS NOT NULL THEN
+    PERFORM public.notify(w.tenant_id, v_user, 'work', 'Trabajo cancelado: ' || w.title, left(trim(p_note), 300), 'work', w.id);
+  END IF;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Permisos
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON public.work_requests, public.work_events, public.work_evidence, public.work_reports FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.work_requests, public.work_events, public.work_evidence, public.work_reports TO authenticated;
+
+REVOKE ALL ON FUNCTION public.member_is_apt(uuid, uuid, uuid), public.can_upload_evidence_path(text),
+  public.work_log(uuid, uuid, text, double precision, double precision, text),
+  public.work_notify_staff(uuid, text, text, uuid), public.work_for_assignee(uuid),
+  public.work_check_geo(double precision, double precision) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.can_upload_evidence_path(text) TO authenticated;
+
+REVOKE ALL ON FUNCTION
+  public.create_work_request(uuid, text, text, text, text, date, text[], text),
+  public.work_assignees(uuid), public.assign_work_request(uuid, uuid),
+  public.work_check_in(uuid, double precision, double precision), public.work_check_out(uuid, double precision, double precision),
+  public.work_add_evidence(uuid, text, text, text, int, text),
+  public.submit_work_report(uuid, text, jsonb, text, text),
+  public.review_work_request(uuid, text, text), public.cancel_work_request(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION
+  public.create_work_request(uuid, text, text, text, text, date, text[], text),
+  public.work_assignees(uuid), public.assign_work_request(uuid, uuid),
+  public.work_check_in(uuid, double precision, double precision), public.work_check_out(uuid, double precision, double precision),
+  public.work_add_evidence(uuid, text, text, text, int, text),
+  public.submit_work_report(uuid, text, jsonb, text, text),
+  public.review_work_request(uuid, text, text), public.cancel_work_request(uuid, text) TO authenticated;
+
+-- ===== 20261213000007_qss_integration.sql =====
+-- QSS Communication · Fase 6: integración con QSS (camino A, sin cambios en QSS).
+-- QSS avisa por webhook firmado (OT creada/completada); el coordinador ofrece OT elegidas a una empresa externa;
+-- al avanzar el trabajo, se escribe de vuelta en QSS con una clave API de escritura (opcional). Los secretos
+-- se guardan CIFRADOS por el servidor y ningún rol del cliente puede leerlos.
+
+CREATE TABLE public.qss_connections (
+  id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id         uuid NOT NULL UNIQUE REFERENCES public.tenants(id) ON DELETE CASCADE,
+  base_url          text NOT NULL CHECK (base_url ~ '^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$'),
+  api_key_enc       text NOT NULL,
+  webhook_secret_enc text NOT NULL,
+  writeback         boolean NOT NULL DEFAULT false,
+  status            text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'error', 'paused')),
+  last_event_at     timestamptz,
+  last_poll_at      timestamptz,
+  last_error        text,
+  created_by        uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  updated_at        timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.qss_orders (
+  id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id      uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  qss_order_id   text NOT NULL CHECK (char_length(qss_order_id) BETWEEN 1 AND 120),
+  folio          text NOT NULL DEFAULT '',
+  title          text NOT NULL DEFAULT '',
+  order_type     text NOT NULL DEFAULT '',
+  priority       text NOT NULL DEFAULT '',
+  equipment_code text NOT NULL DEFAULT '',
+  equipment_name text NOT NULL DEFAULT '',
+  state          text NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'completed', 'closed')),
+  completed_at   timestamptz,
+  work_request_id uuid,
+  first_seen_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, qss_order_id)
+);
+CREATE INDEX idx_qss_orders_tenant ON public.qss_orders(tenant_id, state, first_seen_at DESC);
+
+ALTER TABLE public.work_requests ADD COLUMN qss_order_id uuid REFERENCES public.qss_orders(id) ON DELETE SET NULL;
+ALTER TABLE public.qss_orders ADD CONSTRAINT qss_orders_work_request_fk FOREIGN KEY (work_request_id) REFERENCES public.work_requests(id) ON DELETE SET NULL;
+
+CREATE TABLE public.qss_events (
+  tenant_id   uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  delivery_id text NOT NULL CHECK (char_length(delivery_id) BETWEEN 1 AND 200),
+  event_type  text NOT NULL,
+  received_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, delivery_id)
+);
+
+CREATE TABLE public.qss_outbox (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  work_request_id uuid NOT NULL REFERENCES public.work_requests(id) ON DELETE CASCADE,
+  qss_order_id    uuid NOT NULL REFERENCES public.qss_orders(id) ON DELETE CASCADE,
+  action          text NOT NULL CHECK (action IN ('start', 'complete')),
+  state           text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'sending', 'sent', 'failed')),
+  attempts        int NOT NULL DEFAULT 0,
+  next_try_at     timestamptz NOT NULL DEFAULT now(),
+  claimed_at      timestamptz,
+  last_error      text,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  sent_at         timestamptz,
+  UNIQUE (work_request_id, action)
+);
+
+-- Cuando un trabajo ligado a QSS avanza, se encola la escritura de vuelta (solo si la conexión la permite).
+CREATE FUNCTION public.qss_enqueue_writeback()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_action text;
+BEGIN
+  v_action := CASE
+    WHEN NEW.status = 'in_progress' AND OLD.status = 'assigned' THEN 'start'
+    WHEN NEW.status = 'completed' THEN 'complete'
+  END;
+  IF v_action IS NULL OR NOT EXISTS (SELECT 1 FROM public.qss_connections WHERE tenant_id = NEW.tenant_id AND writeback AND status <> 'paused') THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO public.qss_outbox (tenant_id, work_request_id, qss_order_id, action)
+  VALUES (NEW.tenant_id, NEW.id, NEW.qss_order_id, v_action)
+  ON CONFLICT (work_request_id, action) DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER trg_qss_writeback AFTER UPDATE OF status ON public.work_requests
+  FOR EACH ROW WHEN (NEW.qss_order_id IS NOT NULL AND OLD.status IS DISTINCT FROM NEW.status)
+  EXECUTE FUNCTION public.qss_enqueue_writeback();
+
+-- ---------------------------------------------------------------------------
+-- Funciones de servidor (solo service_role): el navegador nunca las llama.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.qss_connection_upsert(p_tenant uuid, p_base_url text, p_api_key_enc text, p_secret_enc text, p_writeback boolean, p_actor uuid)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_id uuid;
+BEGIN
+  INSERT INTO public.qss_connections (tenant_id, base_url, api_key_enc, webhook_secret_enc, writeback, created_by)
+  VALUES (p_tenant, p_base_url, p_api_key_enc, p_secret_enc, p_writeback, p_actor)
+  ON CONFLICT (tenant_id) DO UPDATE SET base_url = EXCLUDED.base_url, api_key_enc = EXCLUDED.api_key_enc,
+    webhook_secret_enc = EXCLUDED.webhook_secret_enc, writeback = EXCLUDED.writeback, status = 'active', last_error = NULL, updated_at = now()
+  RETURNING id INTO v_id;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (p_tenant, p_actor, 'qss.connected', 'qss_connection', v_id::text, jsonb_build_object('base_url', p_base_url, 'writeback', p_writeback));
+  RETURN v_id;
+END;
+$$;
+
+CREATE FUNCTION public.qss_connection_remove(p_tenant uuid, p_actor uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  DELETE FROM public.qss_connections WHERE tenant_id = p_tenant;
+  DELETE FROM public.qss_outbox WHERE tenant_id = p_tenant AND state <> 'sent';
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id) VALUES (p_tenant, p_actor, 'qss.disconnected', 'qss_connection', p_tenant::text);
+END;
+$$;
+
+CREATE FUNCTION public.qss_connection_for_webhook(p_id uuid)
+RETURNS TABLE (tenant_id uuid, webhook_secret_enc text, status text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT c.tenant_id, c.webhook_secret_enc, c.status FROM public.qss_connections c WHERE c.id = p_id;
+$$;
+
+CREATE FUNCTION public.qss_ingest(p_tenant uuid, p_delivery text, p_event text, p_data jsonb)
+RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_id text := NULLIF(trim(p_data ->> 'orderId'), '');
+  v_state text;
+  v_row public.qss_orders;
+  v_completed timestamptz;
+BEGIN
+  IF p_event NOT IN ('work_order.created', 'work_order.completed', 'work_order.sync') OR v_id IS NULL OR char_length(v_id) > 120 THEN
+    RETURN 'ignored';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.qss_connections WHERE tenant_id = p_tenant) THEN
+    RETURN 'ignored';
+  END IF;
+  INSERT INTO public.qss_events (tenant_id, delivery_id, event_type) VALUES (p_tenant, left(p_delivery, 200), p_event)
+  ON CONFLICT DO NOTHING;
+  IF NOT FOUND THEN RETURN 'duplicate'; END IF;
+
+  v_state := CASE
+    WHEN p_event = 'work_order.completed' THEN 'completed'
+    WHEN p_data ->> 'status' = 'completed' THEN 'completed'
+    WHEN p_data ->> 'status' IN ('cancelled', 'rejected') THEN 'closed'
+    ELSE 'open' END;
+  BEGIN
+    v_completed := NULLIF(p_data ->> 'completedAt', '')::timestamptz;
+  EXCEPTION WHEN others THEN v_completed := NULL;
+  END;
+
+  INSERT INTO public.qss_orders (tenant_id, qss_order_id, folio, title, order_type, priority, equipment_code, equipment_name, state, completed_at)
+  VALUES (p_tenant, v_id, left(coalesce(p_data ->> 'folio', ''), 60), left(coalesce(p_data ->> 'title', ''), 200),
+          left(coalesce(p_data ->> 'orderType', ''), 40), left(coalesce(p_data ->> 'priority', ''), 40),
+          left(coalesce(p_data ->> 'equipmentCode', ''), 60), left(coalesce(p_data ->> 'equipmentName', ''), 200),
+          v_state, CASE WHEN v_state = 'completed' THEN coalesce(v_completed, now()) END)
+  ON CONFLICT (tenant_id, qss_order_id) DO UPDATE SET
+    folio = CASE WHEN EXCLUDED.folio <> '' THEN EXCLUDED.folio ELSE qss_orders.folio END,
+    title = CASE WHEN EXCLUDED.title <> '' THEN EXCLUDED.title ELSE qss_orders.title END,
+    order_type = CASE WHEN EXCLUDED.order_type <> '' THEN EXCLUDED.order_type ELSE qss_orders.order_type END,
+    priority = CASE WHEN EXCLUDED.priority <> '' THEN EXCLUDED.priority ELSE qss_orders.priority END,
+    equipment_code = CASE WHEN EXCLUDED.equipment_code <> '' THEN EXCLUDED.equipment_code ELSE qss_orders.equipment_code END,
+    equipment_name = CASE WHEN EXCLUDED.equipment_name <> '' THEN EXCLUDED.equipment_name ELSE qss_orders.equipment_name END,
+    -- Una OT cerrada en QSS no se reabre por un evento atrasado.
+    state = CASE WHEN qss_orders.state = 'open' THEN EXCLUDED.state ELSE qss_orders.state END,
+    completed_at = COALESCE(qss_orders.completed_at, EXCLUDED.completed_at),
+    updated_at = now()
+  RETURNING * INTO v_row;
+
+  UPDATE public.qss_connections SET last_event_at = now() WHERE tenant_id = p_tenant AND p_event <> 'work_order.sync';
+  -- Si QSS la cerró por su lado mientras el externo sigue trabajando, se avisa al personal.
+  IF v_row.state = 'completed' AND v_row.work_request_id IS NOT NULL
+     AND EXISTS (SELECT 1 FROM public.work_requests w WHERE w.id = v_row.work_request_id AND w.status NOT IN ('completed', 'canceled')) THEN
+    PERFORM public.work_notify_staff(p_tenant, 'QSS marcó completada una OT en curso: ' || v_row.folio, v_row.title, v_row.work_request_id);
+  END IF;
+  RETURN 'applied';
+END;
+$$;
+
+CREATE FUNCTION public.qss_poll_targets()
+RETURNS TABLE (tenant_id uuid, base_url text, api_key_enc text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT c.tenant_id, c.base_url, c.api_key_enc FROM public.qss_connections c WHERE c.status <> 'paused';
+$$;
+
+CREATE FUNCTION public.qss_poll_result(p_tenant uuid, p_error text)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  UPDATE public.qss_connections SET last_poll_at = CASE WHEN p_error IS NULL THEN now() ELSE last_poll_at END,
+    last_error = left(p_error, 300), status = CASE WHEN p_error IS NULL THEN 'active' ELSE 'error' END, updated_at = now()
+  WHERE tenant_id = p_tenant AND status <> 'paused';
+$$;
+
+CREATE FUNCTION public.qss_outbox_claim(p_limit int)
+RETURNS TABLE (id uuid, tenant_id uuid, action text, qss_order_id text, base_url text, api_key_enc text)
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  WITH picked AS (
+    SELECT o.id FROM public.qss_outbox o
+    WHERE (o.state = 'pending' AND o.next_try_at <= now() AND o.attempts < 5)
+       OR (o.state = 'sending' AND o.claimed_at < now() - interval '10 minutes' AND o.attempts < 5)
+    ORDER BY o.created_at LIMIT greatest(1, least(p_limit, 50)) FOR UPDATE SKIP LOCKED
+  ), marked AS (
+    UPDATE public.qss_outbox o SET state = 'sending', claimed_at = now(), attempts = o.attempts + 1
+    FROM picked WHERE o.id = picked.id RETURNING o.*
+  )
+  SELECT m.id, m.tenant_id, m.action, q.qss_order_id, c.base_url, c.api_key_enc
+  FROM marked m JOIN public.qss_orders q ON q.id = m.qss_order_id
+  JOIN public.qss_connections c ON c.tenant_id = m.tenant_id AND c.writeback;
+$$;
+
+CREATE FUNCTION public.qss_outbox_result(p_id uuid, p_error text)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  UPDATE public.qss_outbox SET
+    state = CASE WHEN p_error IS NULL THEN 'sent' WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END,
+    sent_at = CASE WHEN p_error IS NULL THEN now() END,
+    last_error = left(p_error, 300),
+    next_try_at = now() + (attempts * interval '15 minutes'),
+    claimed_at = NULL
+  WHERE id = p_id;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Acción del personal: ofrecer una OT de QSS a una empresa externa.
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.offer_qss_order(p_order uuid, p_company uuid)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  o public.qss_orders;
+  v_work uuid;
+  v_priority text;
+BEGIN
+  SELECT * INTO o FROM public.qss_orders WHERE id = p_order FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'OT no encontrada' USING ERRCODE = 'P0002'; END IF;
+  IF NOT public.has_tenant_role(o.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'No tienes permiso para ofrecer OT' USING ERRCODE = '42501';
+  END IF;
+  IF o.state <> 'open' THEN RAISE EXCEPTION 'Esa OT ya está cerrada en QSS' USING ERRCODE = '55000'; END IF;
+  IF o.work_request_id IS NOT NULL THEN RAISE EXCEPTION 'Esa OT ya fue ofrecida' USING ERRCODE = '55000'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.external_companies WHERE id = p_company AND tenant_id = o.tenant_id) THEN
+    RAISE EXCEPTION 'Empresa externa no disponible' USING ERRCODE = 'P0002';
+  END IF;
+  v_priority := CASE lower(o.priority) WHEN 'critical' THEN 'urgent' WHEN 'urgent' THEN 'urgent' WHEN 'high' THEN 'high' WHEN 'low' THEN 'low' ELSE 'normal' END;
+  v_work := public.create_work_request(p_company, coalesce(nullif(o.title, ''), 'OT ' || o.folio),
+    trim(both ' ' from 'Orden ' || o.folio || CASE WHEN o.order_type <> '' THEN ' · ' || o.order_type ELSE '' END),
+    trim(both ' ' from o.equipment_code || ' ' || o.equipment_name), v_priority, NULL, ARRAY[]::text[], o.folio);
+  UPDATE public.work_requests SET qss_order_id = o.id WHERE id = v_work;
+  UPDATE public.qss_orders SET work_request_id = v_work, updated_at = now() WHERE id = o.id;
+  RETURN v_work;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- RLS y permisos
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.qss_connections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.qss_orders      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.qss_events      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.qss_outbox      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.qss_connections FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.qss_orders      FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.qss_events      FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.qss_outbox      FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY qss_connections_select ON public.qss_connections FOR SELECT TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin']));
+CREATE POLICY qss_orders_select ON public.qss_orders FOR SELECT TO authenticated
+  USING (public.is_tenant_member(tenant_id));
+CREATE POLICY qss_outbox_select ON public.qss_outbox FOR SELECT TO authenticated
+  USING (public.has_tenant_role(tenant_id, ARRAY['admin']));
+
+REVOKE ALL ON public.qss_connections, public.qss_orders, public.qss_events, public.qss_outbox FROM PUBLIC, anon, authenticated;
+-- Sin api_key_enc ni webhook_secret_enc: los secretos cifrados nunca salen de la base hacia el navegador.
+GRANT SELECT (id, tenant_id, base_url, writeback, status, last_event_at, last_poll_at, last_error, created_at) ON public.qss_connections TO authenticated;
+GRANT SELECT ON public.qss_orders TO authenticated;
+GRANT SELECT (id, tenant_id, work_request_id, action, state, attempts, last_error, created_at, sent_at) ON public.qss_outbox TO authenticated;
+
+REVOKE ALL ON FUNCTION public.qss_enqueue_writeback(),
+  public.qss_connection_upsert(uuid, text, text, text, boolean, uuid), public.qss_connection_remove(uuid, uuid),
+  public.qss_connection_for_webhook(uuid), public.qss_ingest(uuid, text, text, jsonb),
+  public.qss_poll_targets(), public.qss_poll_result(uuid, text),
+  public.qss_outbox_claim(int), public.qss_outbox_result(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION
+  public.qss_connection_upsert(uuid, text, text, text, boolean, uuid), public.qss_connection_remove(uuid, uuid),
+  public.qss_connection_for_webhook(uuid), public.qss_ingest(uuid, text, text, jsonb),
+  public.qss_poll_targets(), public.qss_poll_result(uuid, text),
+  public.qss_outbox_claim(int), public.qss_outbox_result(uuid, text) TO service_role;
+REVOKE ALL ON FUNCTION public.offer_qss_order(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.offer_qss_order(uuid, uuid) TO authenticated;
+
+-- ===== 20261213000008_offline_push.sql =====
+-- QSS Communication · Fase 5b: modo sin conexión (acciones repetibles sin riesgo) y notificaciones push.
+
+-- ---------------------------------------------------------------------------
+-- Trabajo sin conexión: las acciones guardadas en el teléfono se reenvían después, así que deben
+-- poder repetirse sin duplicar nada, y la hora real en que ocurrieron se conserva (acotada).
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.work_events ADD COLUMN client_at timestamptz;
+ALTER TABLE public.work_reports ADD COLUMN client_id uuid;
+CREATE UNIQUE INDEX work_reports_client_id_key ON public.work_reports (request_id, client_id) WHERE client_id IS NOT NULL;
+
+-- La hora que informa el teléfono solo se acepta si es razonable: no en el futuro, no más de 7 días atrás.
+CREATE FUNCTION public.work_bounded_time(p_at timestamptz)
+RETURNS timestamptz LANGUAGE sql STABLE AS $$
+  SELECT CASE WHEN p_at IS NULL OR p_at > now() OR p_at < now() - interval '7 days' THEN now() ELSE p_at END;
+$$;
+
+DROP FUNCTION public.work_log(uuid, uuid, text, double precision, double precision, text);
+CREATE FUNCTION public.work_log(p_request uuid, p_tenant uuid, p_kind text, p_lat double precision, p_lng double precision, p_note text, p_client_at timestamptz DEFAULT NULL)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  INSERT INTO public.work_events (request_id, tenant_id, kind, actor_id, lat, lng, note, client_at)
+  VALUES (p_request, p_tenant, p_kind, auth.uid(), p_lat, p_lng, left(coalesce(p_note, ''), 500), p_client_at);
+$$;
+
+DROP FUNCTION public.work_check_in(uuid, double precision, double precision);
+CREATE FUNCTION public.work_check_in(p_request uuid, p_lat double precision, p_lng double precision, p_at timestamptz DEFAULT NULL)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_at timestamptz;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  PERFORM public.work_check_geo(p_lat, p_lng);
+  IF w.check_in_at IS NOT NULL THEN RETURN; END IF; -- ya registrada (reintento)
+  IF w.status <> 'assigned' THEN RAISE EXCEPTION 'No puedes registrar entrada en este estado' USING ERRCODE = '55000'; END IF;
+  -- Los documentos pudieron vencer desde que se asignó.
+  IF NOT public.member_is_apt(w.tenant_id, w.external_company_id, w.assigned_member_id) THEN
+    RAISE EXCEPTION 'No puedes iniciar: tienes documentos vencidos o faltantes (no eres Apto)' USING ERRCODE = '55000';
+  END IF;
+  v_at := greatest(public.work_bounded_time(p_at), w.assigned_at);
+  UPDATE public.work_requests SET status = 'in_progress', check_in_at = v_at, updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'check_in', p_lat, p_lng, '', p_at);
+END;
+$$;
+
+DROP FUNCTION public.work_check_out(uuid, double precision, double precision);
+CREATE FUNCTION public.work_check_out(p_request uuid, p_lat double precision, p_lng double precision, p_at timestamptz DEFAULT NULL)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_at timestamptz;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  PERFORM public.work_check_geo(p_lat, p_lng);
+  IF w.check_out_at IS NOT NULL THEN RETURN; END IF; -- ya registrada (reintento)
+  IF w.status <> 'in_progress' THEN RAISE EXCEPTION 'No puedes registrar salida en este estado' USING ERRCODE = '55000'; END IF;
+  v_at := greatest(public.work_bounded_time(p_at), w.check_in_at);
+  UPDATE public.work_requests SET check_out_at = v_at, updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'check_out', p_lat, p_lng, '', p_at);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.work_add_evidence(p_request uuid, p_path text, p_name text, p_mime text, p_size int, p_caption text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_id uuid;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  -- Mismo archivo ya registrado (reintento): se devuelve el existente.
+  SELECT id INTO v_id FROM public.work_evidence WHERE request_id = w.id AND file_path = p_path;
+  IF FOUND THEN RETURN v_id; END IF;
+  IF w.status NOT IN ('in_progress', 'rework') THEN RAISE EXCEPTION 'Ya no se pueden agregar evidencias' USING ERRCODE = '55000'; END IF;
+  IF p_path !~ ('^' || w.tenant_id::text || '/' || w.external_company_id::text || '/[A-Za-z0-9._-]{1,200}$') THEN
+    RAISE EXCEPTION 'Ruta de archivo inválida' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'evidence' AND name = p_path) THEN
+    RAISE EXCEPTION 'El archivo no se subió correctamente' USING ERRCODE = '22023';
+  END IF;
+  IF p_mime NOT IN ('application/pdf', 'image/jpeg', 'image/png') THEN RAISE EXCEPTION 'Solo se aceptan PDF, JPG o PNG' USING ERRCODE = '22023'; END IF;
+  IF p_size IS NULL OR p_size < 1 OR p_size > 10485760 THEN RAISE EXCEPTION 'El archivo debe pesar hasta 10 MB' USING ERRCODE = '22023'; END IF;
+  IF (SELECT count(*) FROM public.work_evidence WHERE request_id = w.id) >= 30 THEN RAISE EXCEPTION 'Máximo 30 evidencias por trabajo' USING ERRCODE = '22023'; END IF;
+  INSERT INTO public.work_evidence (request_id, tenant_id, file_path, file_name, mime_type, size_bytes, caption, uploaded_by)
+  VALUES (w.id, w.tenant_id, p_path, left(trim(p_name), 200), p_mime, p_size, left(trim(coalesce(p_caption, '')), 300), auth.uid())
+  RETURNING id INTO v_id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'evidence', NULL, NULL, left(trim(p_name), 200));
+  RETURN v_id;
+END;
+$$;
+
+DROP FUNCTION public.submit_work_report(uuid, text, jsonb, text, text);
+CREATE FUNCTION public.submit_work_report(p_request uuid, p_summary text, p_checklist jsonb, p_signer text, p_signature text, p_client_id uuid DEFAULT NULL)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_attempt int;
+  v_item jsonb;
+  v_n int;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  -- Reenvío del mismo reporte (por ejemplo, al reintentar tras perder la señal): no se duplica.
+  IF p_client_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.work_reports WHERE request_id = w.id AND client_id = p_client_id) THEN
+    RETURN;
+  END IF;
+  IF NOT ((w.status = 'in_progress' AND w.check_out_at IS NOT NULL) OR w.status = 'rework') THEN
+    RAISE EXCEPTION 'Registra tu salida antes de enviar el reporte' USING ERRCODE = '55000';
+  END IF;
+  IF char_length(trim(coalesce(p_summary, ''))) < 10 OR char_length(trim(p_summary)) > 4000 THEN
+    RAISE EXCEPTION 'El resumen debe tener entre 10 y 4000 caracteres' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(trim(coalesce(p_signer, ''))) < 2 OR char_length(trim(p_signer)) > 120 THEN
+    RAISE EXCEPTION 'Escribe el nombre de quien firma' USING ERRCODE = '22023';
+  END IF;
+  IF p_signature IS NULL OR p_signature !~ '^data:image/png;base64,[A-Za-z0-9+/=]+$' OR char_length(p_signature) > 150000 THEN
+    RAISE EXCEPTION 'Firma inválida' USING ERRCODE = '22023';
+  END IF;
+  v_n := jsonb_array_length(w.checklist);
+  IF jsonb_typeof(p_checklist) IS DISTINCT FROM 'array' OR jsonb_array_length(p_checklist) <> v_n THEN
+    RAISE EXCEPTION 'La lista de revisión no coincide con la solicitud' USING ERRCODE = '22023';
+  END IF;
+  FOR v_item IN SELECT * FROM jsonb_array_elements(p_checklist) LOOP
+    IF jsonb_typeof(v_item -> 'done') IS DISTINCT FROM 'boolean' THEN
+      RAISE EXCEPTION 'La lista de revisión no coincide con la solicitud' USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+  IF w.requires_evidence AND NOT EXISTS (SELECT 1 FROM public.work_evidence WHERE request_id = w.id) THEN
+    RAISE EXCEPTION 'Agrega al menos una evidencia (foto o PDF)' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT coalesce(max(attempt), 0) + 1 INTO v_attempt FROM public.work_reports WHERE request_id = w.id;
+  INSERT INTO public.work_reports (request_id, tenant_id, attempt, summary, checklist, signer_name, signature_png, submitted_by, client_id)
+  SELECT w.id, w.tenant_id, v_attempt, trim(p_summary),
+         (SELECT coalesce(jsonb_agg(jsonb_build_object('text', c.t, 'done', (p_checklist -> (c.i - 1)::int ->> 'done')::boolean) ORDER BY c.i), '[]'::jsonb)
+          FROM jsonb_array_elements_text(w.checklist) WITH ORDINALITY AS c(t, i)),
+         trim(p_signer), p_signature, auth.uid(), p_client_id;
+  UPDATE public.work_requests SET status = 'submitted', updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'report_submitted', NULL, NULL, 'intento ' || v_attempt);
+  PERFORM public.work_notify_staff(w.tenant_id, 'Reporte por revisar: ' || w.title, trim(p_summary), w.id);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Notificaciones push (Web Push). El navegador guarda su suscripción; el servidor envía.
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.push_subscriptions (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id    uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  -- Solo servicios de push de los navegadores: el servidor envía a esta dirección, así que no puede ser cualquier URL (SSRF).
+  endpoint   text NOT NULL UNIQUE CHECK (
+    char_length(endpoint) <= 1000 AND endpoint ~ '^https://(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.push\.apple\.com|[a-z0-9.-]+\.notify\.windows\.com)/[^[:space:]]+$'
+  ),
+  p256dh     text NOT NULL CHECK (char_length(p256dh) BETWEEN 20 AND 200),
+  auth       text NOT NULL CHECK (char_length(auth) BETWEEN 8 AND 100),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_push_subscriptions_user ON public.push_subscriptions(user_id);
+ALTER TABLE public.push_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.push_subscriptions FORCE ROW LEVEL SECURITY;
+-- Sin acceso directo: ni siquiera para leer las llaves; solo funciones.
+REVOKE ALL ON public.push_subscriptions FROM PUBLIC, anon, authenticated;
+
+ALTER TABLE public.notifications ADD COLUMN push_state text NOT NULL DEFAULT 'skipped' CHECK (push_state IN ('pending', 'sending', 'sent', 'failed', 'skipped'));
+ALTER TABLE public.notifications ADD COLUMN push_claimed_at timestamptz;
+CREATE INDEX idx_notifications_push_pending ON public.notifications(created_at) WHERE push_state IN ('pending', 'sending');
+
+CREATE OR REPLACE FUNCTION public.notify(
+  p_tenant uuid, p_user uuid, p_kind text, p_title text, p_body text, p_target text, p_entity uuid
+) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  INSERT INTO public.notifications (tenant_id, user_id, kind, title, body, target, entity_id, email_state, push_state)
+  VALUES (
+    p_tenant, p_user, p_kind, left(p_title, 160), left(coalesce(p_body, ''), 300), p_target, p_entity,
+    CASE WHEN COALESCE((SELECT email_enabled FROM public.notification_preferences WHERE user_id = p_user), true)
+         THEN 'pending' ELSE 'skipped' END,
+    CASE WHEN EXISTS (SELECT 1 FROM public.push_subscriptions WHERE user_id = p_user) THEN 'pending' ELSE 'skipped' END
+  );
+$$;
+
+CREATE FUNCTION public.register_push_subscription(p_endpoint text, p_p256dh text, p_auth text)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'No autenticado' USING ERRCODE = '42501'; END IF;
+  -- Un mismo navegador puede cambiar de cuenta: la suscripción pasa a quien la registra ahora.
+  INSERT INTO public.push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (auth.uid(), p_endpoint, p_p256dh, p_auth)
+  ON CONFLICT (endpoint) DO UPDATE SET user_id = auth.uid(), p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth;
+END;
+$$;
+
+CREATE FUNCTION public.remove_push_subscription(p_endpoint text)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  DELETE FROM public.push_subscriptions WHERE endpoint = p_endpoint AND user_id = auth.uid();
+$$;
+
+CREATE FUNCTION public.my_push_endpoints()
+RETURNS TABLE (endpoint text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT endpoint FROM public.push_subscriptions WHERE user_id = auth.uid();
+$$;
+
+-- Servidor: toma avisos por enviar (solo los de la última hora; los viejos ya no sirven) con las suscripciones de cada persona.
+CREATE FUNCTION public.push_claim(p_limit int)
+RETURNS TABLE (notification_id uuid, title text, target text, sub_id uuid, endpoint text, p256dh text, auth text)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  UPDATE public.notifications n SET push_state = 'skipped' WHERE n.push_state IN ('pending', 'sending') AND n.created_at < now() - interval '1 hour';
+  RETURN QUERY
+  WITH picked AS (
+    SELECT n.id FROM public.notifications n
+    WHERE n.push_state = 'pending' OR (n.push_state = 'sending' AND n.push_claimed_at < now() - interval '5 minutes')
+    ORDER BY n.created_at LIMIT greatest(1, least(p_limit, 100)) FOR UPDATE SKIP LOCKED
+  ), marked AS (
+    UPDATE public.notifications n SET push_state = 'sending', push_claimed_at = now() FROM picked WHERE n.id = picked.id RETURNING n.id, n.user_id, n.title, n.target
+  )
+  SELECT m.id, m.title, m.target, s.id, s.endpoint, s.p256dh, s.auth
+  FROM marked m LEFT JOIN public.push_subscriptions s ON s.user_id = m.user_id;
+END;
+$$;
+
+CREATE FUNCTION public.push_result(p_notification uuid, p_delivered int)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  UPDATE public.notifications SET push_state = CASE WHEN p_delivered > 0 THEN 'sent' ELSE 'failed' END, push_claimed_at = NULL WHERE id = p_notification;
+$$;
+
+CREATE FUNCTION public.push_drop(p_sub uuid)
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  DELETE FROM public.push_subscriptions WHERE id = p_sub;
+$$;
+
+REVOKE ALL ON FUNCTION public.work_bounded_time(timestamptz),
+  public.work_log(uuid, uuid, text, double precision, double precision, text, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.work_check_in(uuid, double precision, double precision, timestamptz),
+  public.work_check_out(uuid, double precision, double precision, timestamptz),
+  public.submit_work_report(uuid, text, jsonb, text, text, uuid),
+  public.register_push_subscription(text, text, text), public.remove_push_subscription(text), public.my_push_endpoints(),
+  public.push_claim(int), public.push_result(uuid, int), public.push_drop(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.work_check_in(uuid, double precision, double precision, timestamptz),
+  public.work_check_out(uuid, double precision, double precision, timestamptz),
+  public.submit_work_report(uuid, text, jsonb, text, text, uuid),
+  public.register_push_subscription(text, text, text), public.remove_push_subscription(text), public.my_push_endpoints() TO authenticated;
+REVOKE ALL ON FUNCTION public.push_claim(int), public.push_result(uuid, int), public.push_drop(uuid) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.push_claim(int), public.push_result(uuid, int), public.push_drop(uuid) TO service_role;
+
+-- ===== 20261213000009_hardening.sql =====
+-- Fase 7: límites de uso, retención de datos y exportación de datos personales.
+
+-- Límite de peticiones (ventana fija). Solo lo usa el servidor (service_role).
+CREATE TABLE public.rate_limits (
+  key          text NOT NULL CHECK (char_length(key) BETWEEN 1 AND 200),
+  window_start timestamptz NOT NULL,
+  hits         int NOT NULL DEFAULT 0,
+  PRIMARY KEY (key, window_start)
+);
+ALTER TABLE public.rate_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.rate_limits FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON public.rate_limits FROM PUBLIC, anon, authenticated;
+
+-- true = permitido; false = excedido. Atómico (un solo UPSERT).
+CREATE FUNCTION public.rate_limit_hit(p_key text, p_limit int, p_window_seconds int)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_start timestamptz;
+  v_hits  int;
+BEGIN
+  IF p_limit IS NULL OR p_limit < 1 OR p_window_seconds IS NULL OR p_window_seconds < 1 THEN
+    RAISE EXCEPTION 'Parámetros inválidos' USING ERRCODE = '22023';
+  END IF;
+  v_start := to_timestamp(floor(extract(epoch FROM now()) / p_window_seconds) * p_window_seconds);
+  INSERT INTO public.rate_limits AS r (key, window_start, hits)
+  VALUES (p_key, v_start, 1)
+  ON CONFLICT (key, window_start) DO UPDATE SET hits = r.hits + 1
+  RETURNING r.hits INTO v_hits;
+  RETURN v_hits <= p_limit;
+END $$;
+REVOKE ALL ON FUNCTION public.rate_limit_hit(text, int, int) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rate_limit_hit(text, int, int) TO service_role;
+
+-- Retención: borra datos operativos viejos. La bitácora de auditoría y los trabajos NO se tocan.
+CREATE FUNCTION public.retention_cleanup()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  n_notif int; n_events int; n_outbox int; n_rate int; n_inv int;
+BEGIN
+  DELETE FROM public.notifications
+   WHERE created_at < now() - interval '365 days'
+      OR (read_at IS NOT NULL AND read_at < now() - interval '180 days');
+  GET DIAGNOSTICS n_notif = ROW_COUNT;
+
+  DELETE FROM public.qss_events WHERE received_at < now() - interval '90 days';
+  GET DIAGNOSTICS n_events = ROW_COUNT;
+
+  DELETE FROM public.qss_outbox WHERE state = 'sent' AND sent_at < now() - interval '90 days';
+  GET DIAGNOSTICS n_outbox = ROW_COUNT;
+
+  DELETE FROM public.rate_limits WHERE window_start < now() - interval '1 day';
+  GET DIAGNOSTICS n_rate = ROW_COUNT;
+
+  -- Invitaciones sin usar (vencidas o revocadas) hace más de 90 días; las aceptadas se conservan.
+  DELETE FROM public.invitations
+   WHERE accepted_at IS NULL
+     AND COALESCE(revoked_at, expires_at) < now() - interval '90 days';
+  GET DIAGNOSTICS n_inv = ROW_COUNT;
+
+  RETURN jsonb_build_object('notifications', n_notif, 'qss_events', n_events, 'qss_outbox', n_outbox,
+                            'rate_limits', n_rate, 'invitations', n_inv);
+END $$;
+REVOKE ALL ON FUNCTION public.retention_cleanup() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.retention_cleanup() TO service_role;
+
+-- Exportación de los datos personales de quien llama (derecho de acceso). Solo lo propio.
+CREATE FUNCTION public.export_my_data()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'No autenticado' USING ERRCODE = '28000'; END IF;
+  RETURN jsonb_build_object(
+    'exported_at', now(),
+    'profile', (SELECT to_jsonb(p) FROM public.profiles p WHERE p.id = v_uid),
+    'staff_memberships', COALESCE((SELECT jsonb_agg(jsonb_build_object('tenant_id', m.tenant_id, 'role', m.role, 'created_at', m.created_at))
+                                     FROM public.tenant_members m WHERE m.user_id = v_uid), '[]'::jsonb),
+    'external_memberships', COALESCE((SELECT jsonb_agg(jsonb_build_object('tenant_id', e.tenant_id, 'company_id', e.external_company_id,
+                                                                          'role', e.role, 'status', e.status, 'created_at', e.created_at))
+                                        FROM public.external_members e WHERE e.user_id = v_uid), '[]'::jsonb),
+    'notifications', COALESCE((SELECT jsonb_agg(x) FROM (
+        SELECT kind, title, body, read_at, created_at FROM public.notifications
+         WHERE user_id = v_uid ORDER BY created_at DESC LIMIT 1000) x), '[]'::jsonb),
+    'activity', COALESCE((SELECT jsonb_agg(x) FROM (
+        SELECT action, entity_type, entity_id, created_at FROM public.audit_logs
+         WHERE actor_id = v_uid ORDER BY created_at DESC LIMIT 1000) x), '[]'::jsonb)
+  );
+END $$;
+REVOKE ALL ON FUNCTION public.export_my_data() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.export_my_data() TO authenticated;
+
+-- ===== 20261213000010_safety.sql =====
+-- QSS Communication · Fase 8: seguridad e inducciones.
+--   1) Cursos/inducciones con examen calificado en el servidor; los obligatorios cuentan para «Apto».
+--   2) Permisos de trabajo (altura, espacio confinado, etc.) que se exigen antes de registrar la entrada.
+--   3) Pase de acceso (código/QR) que el personal verifica en la puerta, con bitácora de entradas y salidas.
+-- Las tablas solo se leen; todo se escribe con funciones. Las respuestas correctas nunca llegan al navegador.
+
+-- ---------------------------------------------------------------------------
+-- Cursos
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.safety_courses (
+  id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id       uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  title           text NOT NULL CHECK (char_length(title) BETWEEN 3 AND 160),
+  description     text NOT NULL DEFAULT '' CHECK (char_length(description) <= 2000),
+  material        text NOT NULL DEFAULT '' CHECK (char_length(material) <= 8000),
+  validity_months int CHECK (validity_months IS NULL OR validity_months BETWEEN 1 AND 120),
+  pass_score      int CHECK (pass_score IS NULL OR pass_score BETWEEN 1 AND 100), -- NULL = solo acuse de lectura
+  required        boolean NOT NULL DEFAULT false,
+  active          boolean NOT NULL DEFAULT true,
+  created_by      uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_safety_courses_tenant ON public.safety_courses(tenant_id, active);
+
+CREATE TABLE public.safety_questions (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  course_id     uuid NOT NULL REFERENCES public.safety_courses(id) ON DELETE CASCADE,
+  tenant_id     uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  pos           int NOT NULL CHECK (pos >= 1),
+  question      text NOT NULL CHECK (char_length(question) BETWEEN 3 AND 300),
+  options       jsonb NOT NULL CHECK (jsonb_typeof(options) = 'array' AND jsonb_array_length(options) BETWEEN 2 AND 6),
+  correct_index int NOT NULL CHECK (correct_index >= 0),
+  UNIQUE (course_id, pos)
+);
+
+CREATE TABLE public.safety_completions (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id    uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  course_id    uuid NOT NULL REFERENCES public.safety_courses(id) ON DELETE CASCADE,
+  user_id      uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  member_id    uuid REFERENCES public.external_members(id) ON DELETE SET NULL,
+  method       text NOT NULL CHECK (method IN ('online', 'in_person')),
+  score        int CHECK (score IS NULL OR score BETWEEN 0 AND 100),
+  passed       boolean NOT NULL,
+  completed_at timestamptz NOT NULL DEFAULT now(),
+  expires_at   date,
+  recorded_by  uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  note         text NOT NULL DEFAULT '' CHECK (char_length(note) <= 300)
+);
+CREATE INDEX idx_safety_completions_lookup ON public.safety_completions(course_id, user_id, completed_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Permisos de trabajo
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.work_requests
+  ADD COLUMN permit_kinds text[] NOT NULL DEFAULT '{}'
+  CHECK (permit_kinds <@ ARRAY['height', 'confined_space', 'hot_work', 'electrical', 'excavation', 'other']);
+
+CREATE TABLE public.work_permits (
+  id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id    uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  request_id   uuid NOT NULL REFERENCES public.work_requests(id) ON DELETE CASCADE,
+  kind         text NOT NULL CHECK (kind IN ('height', 'confined_space', 'hot_work', 'electrical', 'excavation', 'other')),
+  hazards      text NOT NULL CHECK (char_length(hazards) BETWEEN 5 AND 1000),
+  measures     text NOT NULL CHECK (char_length(measures) BETWEEN 5 AND 1000),
+  status       text NOT NULL DEFAULT 'requested' CHECK (status IN ('requested', 'approved', 'rejected', 'closed', 'canceled')),
+  requested_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  reviewed_by  uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  reviewed_at  timestamptz,
+  review_note  text NOT NULL DEFAULT '' CHECK (char_length(review_note) <= 500),
+  valid_from   timestamptz,
+  valid_until  timestamptz,
+  closed_at    timestamptz,
+  CHECK (status NOT IN ('approved') OR (valid_from IS NOT NULL AND valid_until > valid_from))
+);
+CREATE INDEX idx_work_permits_request ON public.work_permits(request_id, status);
+-- Un solo permiso abierto por tipo y trabajo.
+CREATE UNIQUE INDEX uq_work_permits_open ON public.work_permits(request_id, kind) WHERE status IN ('requested', 'approved');
+
+-- ---------------------------------------------------------------------------
+-- Pase de acceso y bitácora de entradas
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.access_passes (
+  user_id    uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  code       text NOT NULL UNIQUE CHECK (code ~ '^[0-9A-F]{16}$'),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE public.access_events (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id  uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
+  user_id    uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  member_id  uuid REFERENCES public.external_members(id) ON DELETE SET NULL,
+  company_id uuid REFERENCES public.external_companies(id) ON DELETE SET NULL,
+  kind       text NOT NULL CHECK (kind IN ('entry', 'exit', 'denied', 'invalid')),
+  created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_access_events_tenant ON public.access_events(tenant_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- RLS (solo lectura; las tablas sensibles no se leen directamente)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.safety_courses     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.safety_questions   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.safety_completions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.work_permits       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.access_passes      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.access_events      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.safety_courses     FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.safety_questions   FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.safety_completions FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.work_permits       FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.access_passes      FORCE ROW LEVEL SECURITY;
+ALTER TABLE public.access_events      FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY safety_courses_select ON public.safety_courses FOR SELECT TO authenticated
+  USING (public.is_tenant_member(tenant_id) OR (active AND public.is_external_of_tenant(tenant_id)));
+CREATE POLICY safety_completions_select ON public.safety_completions FOR SELECT TO authenticated
+  USING (public.is_tenant_member(tenant_id) OR user_id = auth.uid());
+CREATE POLICY work_permits_select ON public.work_permits FOR SELECT TO authenticated
+  USING (EXISTS (SELECT 1 FROM public.work_requests r WHERE r.id = request_id));
+
+REVOKE ALL ON public.safety_courses, public.safety_questions, public.safety_completions, public.work_permits,
+  public.access_passes, public.access_events FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.safety_courses, public.safety_completions, public.work_permits TO authenticated;
+
+CREATE TRIGGER trg_writable_safety_courses BEFORE INSERT ON public.safety_courses
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+CREATE TRIGGER trg_writable_work_permits BEFORE INSERT ON public.work_permits
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_tenant_writable();
+
+-- ---------------------------------------------------------------------------
+-- Estado de un curso para una persona (interno)
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.course_status_for(p_course uuid, p_user uuid)
+RETURNS TABLE (state text, completed_at timestamptz, expires_at date)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT
+    CASE WHEN v.id IS NOT NULL THEN
+           CASE WHEN v.expires_at IS NOT NULL AND v.expires_at <= current_date + 30 THEN 'expiring' ELSE 'valid' END
+         WHEN x.id IS NOT NULL THEN 'expired'
+         ELSE 'missing' END,
+    COALESCE(v.completed_at, x.completed_at),
+    COALESCE(v.expires_at, x.expires_at)
+  FROM (SELECT 1) one
+  LEFT JOIN LATERAL (
+    SELECT id, completed_at, expires_at FROM public.safety_completions
+    WHERE course_id = p_course AND user_id = p_user AND passed AND (expires_at IS NULL OR expires_at >= current_date)
+    ORDER BY completed_at DESC LIMIT 1
+  ) v ON true
+  LEFT JOIN LATERAL (
+    SELECT id, completed_at, expires_at FROM public.safety_completions
+    WHERE course_id = p_course AND user_id = p_user AND passed AND expires_at < current_date
+    ORDER BY completed_at DESC LIMIT 1
+  ) x ON true;
+$$;
+
+-- Cursos obligatorios que le faltan o tiene vencidos a un miembro externo.
+CREATE FUNCTION public.member_course_gaps(p_tenant uuid, p_member uuid)
+RETURNS TABLE (course_id uuid, title text, state text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT c.id, c.title, s.state
+  FROM public.external_members m
+  JOIN public.safety_courses c ON c.tenant_id = m.tenant_id AND c.active AND c.required
+  CROSS JOIN LATERAL public.course_status_for(c.id, m.user_id) s
+  WHERE m.id = p_member AND m.tenant_id = p_tenant AND m.role IN ('ext_admin', 'ext_technician')
+    AND s.state IN ('missing', 'expired');
+$$;
+
+-- «Apto» ahora también exige los cursos obligatorios vigentes.
+CREATE OR REPLACE FUNCTION public.member_is_apt(p_tenant uuid, p_company uuid, p_member uuid)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT NOT EXISTS (
+    SELECT 1 FROM public.compliance_items(p_tenant) i
+    WHERE i.company_id = p_company AND (i.member_id IS NULL OR i.member_id = p_member)
+      AND i.state NOT IN ('valid', 'expiring')
+  ) AND NOT EXISTS (SELECT 1 FROM public.member_course_gaps(p_tenant, p_member));
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Administración de cursos (personal admin/coordinador)
+-- ---------------------------------------------------------------------------
+-- p_questions: [{"question": "...", "options": ["a","b"], "correct": 0}, ...]
+CREATE FUNCTION public.save_safety_course(
+  p_tenant uuid, p_id uuid, p_title text, p_description text, p_material text,
+  p_validity_months int, p_pass_score int, p_required boolean, p_active boolean, p_questions jsonb
+) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_id uuid;
+  q record;
+  v_n int := 0;
+  v_opts int;
+BEGIN
+  IF NOT public.has_tenant_role(p_tenant, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'No tienes permiso para administrar cursos' USING ERRCODE = '42501';
+  END IF;
+  IF p_questions IS NOT NULL AND jsonb_typeof(p_questions) <> 'array' THEN RAISE EXCEPTION 'Preguntas inválidas' USING ERRCODE = '22023'; END IF;
+  v_n := CASE WHEN p_pass_score IS NULL THEN 0 ELSE COALESCE(jsonb_array_length(p_questions), 0) END;
+  IF p_pass_score IS NOT NULL AND (v_n < 1 OR v_n > 30) THEN
+    RAISE EXCEPTION 'Un curso con examen necesita de 1 a 30 preguntas' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_id IS NULL THEN
+    INSERT INTO public.safety_courses (tenant_id, title, description, material, validity_months, pass_score, required, active, created_by)
+    VALUES (p_tenant, trim(p_title), trim(coalesce(p_description, '')), trim(coalesce(p_material, '')), p_validity_months, p_pass_score,
+            COALESCE(p_required, false), COALESCE(p_active, true), auth.uid())
+    RETURNING id INTO v_id;
+  ELSE
+    UPDATE public.safety_courses SET title = trim(p_title), description = trim(coalesce(p_description, '')), material = trim(coalesce(p_material, '')),
+      validity_months = p_validity_months, pass_score = p_pass_score, required = COALESCE(p_required, false), active = COALESCE(p_active, true), updated_at = now()
+    WHERE id = p_id AND tenant_id = p_tenant RETURNING id INTO v_id;
+    IF v_id IS NULL THEN RAISE EXCEPTION 'Curso no encontrado' USING ERRCODE = 'P0002'; END IF;
+  END IF;
+
+  DELETE FROM public.safety_questions WHERE course_id = v_id;
+  IF v_n > 0 THEN
+    FOR q IN SELECT e.value AS j, e.ordinality AS pos FROM jsonb_array_elements(p_questions) WITH ORDINALITY e(value, ordinality) LOOP
+      IF jsonb_typeof(q.j -> 'options') IS DISTINCT FROM 'array' OR jsonb_typeof(q.j -> 'question') IS DISTINCT FROM 'string'
+         OR jsonb_typeof(q.j -> 'correct') IS DISTINCT FROM 'number' THEN
+        RAISE EXCEPTION 'Pregunta % inválida', q.pos USING ERRCODE = '22023';
+      END IF;
+      v_opts := jsonb_array_length(q.j -> 'options');
+      IF (q.j ->> 'correct')::numeric % 1 <> 0 OR (q.j ->> 'correct')::int NOT BETWEEN 0 AND v_opts - 1 THEN
+        RAISE EXCEPTION 'La respuesta correcta de la pregunta % no coincide con sus opciones', q.pos USING ERRCODE = '22023';
+      END IF;
+      IF EXISTS (SELECT 1 FROM jsonb_array_elements(q.j -> 'options') o WHERE jsonb_typeof(o) <> 'string' OR char_length(trim(o #>> '{}')) NOT BETWEEN 1 AND 200) THEN
+        RAISE EXCEPTION 'Las opciones de la pregunta % deben ser texto de hasta 200 caracteres', q.pos USING ERRCODE = '22023';
+      END IF;
+      INSERT INTO public.safety_questions (course_id, tenant_id, pos, question, options, correct_index)
+      VALUES (v_id, p_tenant, q.pos::int, trim(q.j ->> 'question'), q.j -> 'options', (q.j ->> 'correct')::int);
+    END LOOP;
+  END IF;
+
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (p_tenant, auth.uid(), CASE WHEN p_id IS NULL THEN 'safety.course_created' ELSE 'safety.course_updated' END, 'safety_course', v_id::text,
+          jsonb_build_object('title', trim(p_title), 'required', COALESCE(p_required, false)));
+  RETURN v_id;
+END;
+$$;
+
+-- Preguntas con su respuesta correcta, solo para quien edita.
+CREATE FUNCTION public.course_questions_staff(p_course uuid)
+RETURNS TABLE (pos int, question text, options jsonb, correct_index int)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_tenant uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.safety_courses WHERE id = p_course;
+  IF v_tenant IS NULL OR NOT public.has_tenant_role(v_tenant, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Curso no encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN QUERY SELECT q.pos, q.question, q.options, q.correct_index FROM public.safety_questions q WHERE q.course_id = p_course ORDER BY q.pos;
+END;
+$$;
+
+-- Preguntas SIN respuesta correcta, para quien toma el curso.
+CREATE FUNCTION public.course_questions_to_take(p_course uuid)
+RETURNS TABLE (pos int, question text, options jsonb)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_tenant uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant FROM public.safety_courses WHERE id = p_course AND active;
+  IF v_tenant IS NULL OR NOT public.is_external_of_tenant(v_tenant) THEN
+    RAISE EXCEPTION 'Curso no encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  RETURN QUERY SELECT q.pos, q.question, q.options FROM public.safety_questions q WHERE q.course_id = p_course ORDER BY q.pos;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Tomar un curso (calificación en el servidor)
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.submit_course_attempt(p_course uuid, p_answers int[])
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  c public.safety_courses;
+  v_user uuid := auth.uid();
+  v_member uuid;
+  n int;
+  v_ok int;
+  v_score int;
+  v_passed boolean;
+  v_exp date;
+BEGIN
+  IF v_user IS NULL THEN RAISE EXCEPTION 'No autenticado' USING ERRCODE = '42501'; END IF;
+  SELECT * INTO c FROM public.safety_courses WHERE id = p_course AND active;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Curso no disponible' USING ERRCODE = 'P0002'; END IF;
+  SELECT m.id INTO v_member FROM public.external_members m JOIN public.external_companies ec ON ec.id = m.external_company_id
+  WHERE m.tenant_id = c.tenant_id AND m.user_id = v_user AND m.status = 'active' AND ec.status = 'active' AND m.role IN ('ext_admin', 'ext_technician')
+  ORDER BY m.created_at LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Curso no disponible' USING ERRCODE = 'P0002'; END IF;
+
+  IF c.pass_score IS NULL THEN
+    v_passed := true;
+    v_score := NULL;
+  ELSE
+    -- Evita adivinar a base de intentos.
+    IF (SELECT count(*) FROM public.safety_completions WHERE course_id = c.id AND user_id = v_user AND method = 'online' AND completed_at > now() - interval '24 hours') >= 6 THEN
+      RAISE EXCEPTION 'Llegaste al máximo de intentos de hoy. Inténtalo mañana.' USING ERRCODE = '55000';
+    END IF;
+    SELECT count(*) INTO n FROM public.safety_questions WHERE course_id = c.id;
+    IF p_answers IS NULL OR cardinality(p_answers) <> n THEN RAISE EXCEPTION 'Responde todas las preguntas' USING ERRCODE = '22023'; END IF;
+    SELECT count(*) INTO v_ok FROM public.safety_questions q WHERE q.course_id = c.id AND p_answers[q.pos] = q.correct_index;
+    v_score := round(100.0 * v_ok / n)::int;
+    v_passed := v_score >= c.pass_score;
+  END IF;
+  v_exp := CASE WHEN v_passed AND c.validity_months IS NOT NULL THEN (current_date + make_interval(months => c.validity_months))::date END;
+
+  INSERT INTO public.safety_completions (tenant_id, course_id, user_id, member_id, method, score, passed, expires_at)
+  VALUES (c.tenant_id, c.id, v_user, v_member, 'online', v_score, v_passed, v_exp);
+  RETURN jsonb_build_object('passed', v_passed, 'score', v_score, 'expires_at', v_exp);
+END;
+$$;
+
+-- Inducción presencial: la registra el personal.
+CREATE FUNCTION public.record_course_completion(p_course uuid, p_member uuid, p_date date, p_note text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  c public.safety_courses;
+  m public.external_members;
+  v_id uuid;
+  v_date date := COALESCE(p_date, current_date);
+BEGIN
+  SELECT * INTO c FROM public.safety_courses WHERE id = p_course;
+  IF NOT FOUND OR NOT public.has_tenant_role(c.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Curso no encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  SELECT * INTO m FROM public.external_members WHERE id = p_member AND tenant_id = c.tenant_id AND status = 'active' AND role IN ('ext_admin', 'ext_technician');
+  IF NOT FOUND THEN RAISE EXCEPTION 'Persona no encontrada' USING ERRCODE = 'P0002'; END IF;
+  IF v_date > current_date OR v_date < current_date - 1825 THEN RAISE EXCEPTION 'Fecha inválida' USING ERRCODE = '22023'; END IF;
+  INSERT INTO public.safety_completions (tenant_id, course_id, user_id, member_id, method, passed, completed_at, expires_at, recorded_by, note)
+  VALUES (c.tenant_id, c.id, m.user_id, m.id, 'in_person', true, v_date::timestamptz,
+          CASE WHEN c.validity_months IS NOT NULL THEN (v_date + make_interval(months => c.validity_months))::date END,
+          auth.uid(), left(trim(coalesce(p_note, '')), 300))
+  RETURNING id INTO v_id;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (c.tenant_id, auth.uid(), 'safety.completion_recorded', 'safety_course', c.id::text, jsonb_build_object('member', m.id, 'date', v_date));
+  RETURN v_id;
+END;
+$$;
+
+-- Mis cursos y su estado (persona externa).
+CREATE FUNCTION public.my_safety_status(p_tenant uuid)
+RETURNS TABLE (course_id uuid, title text, description text, required boolean, validity_months int, has_quiz boolean,
+               state text, completed_at timestamptz, expires_at date, attempts_today int)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_external_of_tenant(p_tenant) THEN RAISE EXCEPTION 'Sin acceso' USING ERRCODE = '42501'; END IF;
+  RETURN QUERY
+  SELECT c.id, c.title, c.description, c.required, c.validity_months, c.pass_score IS NOT NULL,
+         s.state, s.completed_at, s.expires_at,
+         (SELECT count(*)::int FROM public.safety_completions x WHERE x.course_id = c.id AND x.user_id = auth.uid() AND x.method = 'online' AND x.completed_at > now() - interval '24 hours')
+  FROM public.safety_courses c
+  CROSS JOIN LATERAL public.course_status_for(c.id, auth.uid()) s
+  WHERE c.tenant_id = p_tenant AND c.active
+  ORDER BY c.required DESC, c.title;
+END;
+$$;
+
+-- Matriz de cumplimiento para el personal.
+CREATE FUNCTION public.safety_overview(p_tenant uuid)
+RETURNS TABLE (company_id uuid, company_name text, member_id uuid, member_name text, course_id uuid, course_title text,
+               required boolean, state text, expires_at date)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_tenant_member(p_tenant) THEN RAISE EXCEPTION 'Sin acceso' USING ERRCODE = '42501'; END IF;
+  RETURN QUERY
+  SELECT ec.id, ec.name, m.id, COALESCE(NULLIF(p.full_name, ''), p.email), c.id, c.title, c.required, s.state, s.expires_at
+  FROM public.external_members m
+  JOIN public.external_companies ec ON ec.id = m.external_company_id AND ec.status = 'active'
+  JOIN public.profiles p ON p.id = m.user_id
+  JOIN public.safety_courses c ON c.tenant_id = m.tenant_id AND c.active
+  CROSS JOIN LATERAL public.course_status_for(c.id, m.user_id) s
+  WHERE m.tenant_id = p_tenant AND m.status = 'active' AND m.role IN ('ext_admin', 'ext_technician')
+  ORDER BY ec.name, 4, c.title;
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Permisos de trabajo: funciones
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.set_work_permit_kinds(p_request uuid, p_kinds text[])
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE w public.work_requests; v_kinds text[];
+BEGIN
+  SELECT * INTO w FROM public.work_requests WHERE id = p_request FOR UPDATE;
+  IF NOT FOUND OR NOT public.has_tenant_role(w.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Solicitud no encontrada' USING ERRCODE = 'P0002';
+  END IF;
+  IF w.status NOT IN ('open', 'assigned', 'rework') THEN RAISE EXCEPTION 'Ya no se pueden cambiar los permisos requeridos' USING ERRCODE = '55000'; END IF;
+  v_kinds := COALESCE((SELECT array_agg(DISTINCT k ORDER BY k) FROM unnest(COALESCE(p_kinds, ARRAY[]::text[])) k), ARRAY[]::text[]);
+  IF NOT (v_kinds <@ ARRAY['height', 'confined_space', 'hot_work', 'electrical', 'excavation', 'other']) THEN
+    RAISE EXCEPTION 'Tipo de permiso inválido' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.work_requests SET permit_kinds = v_kinds, updated_at = now() WHERE id = w.id;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (w.tenant_id, auth.uid(), 'safety.permits_required', 'work_request', w.id::text, jsonb_build_object('kinds', v_kinds));
+END;
+$$;
+
+CREATE FUNCTION public.request_work_permit(p_request uuid, p_kind text, p_hazards text, p_measures text)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE w public.work_requests; v_id uuid;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  IF w.status NOT IN ('assigned', 'in_progress', 'rework') THEN RAISE EXCEPTION 'No puedes pedir permisos en este estado' USING ERRCODE = '55000'; END IF;
+  IF p_kind IS NULL OR p_kind NOT IN ('height', 'confined_space', 'hot_work', 'electrical', 'excavation', 'other') THEN
+    RAISE EXCEPTION 'Tipo de permiso inválido' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(trim(coalesce(p_hazards, ''))) < 5 OR char_length(trim(coalesce(p_measures, ''))) < 5 THEN
+    RAISE EXCEPTION 'Describe los riesgos y las medidas de control' USING ERRCODE = '22023';
+  END IF;
+  -- Un permiso aprobado que ya venció se cierra para poder pedir otro.
+  UPDATE public.work_permits SET status = 'closed', closed_at = now()
+   WHERE request_id = w.id AND kind = p_kind AND status = 'approved' AND valid_until <= now();
+  IF EXISTS (SELECT 1 FROM public.work_permits WHERE request_id = w.id AND kind = p_kind AND status IN ('requested', 'approved')) THEN
+    RAISE EXCEPTION 'Ya hay un permiso de este tipo en curso' USING ERRCODE = '55000';
+  END IF;
+  INSERT INTO public.work_permits (tenant_id, request_id, kind, hazards, measures, requested_by)
+  VALUES (w.tenant_id, w.id, p_kind, trim(p_hazards), trim(p_measures), auth.uid())
+  RETURNING id INTO v_id;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (w.tenant_id, auth.uid(), 'safety.permit_requested', 'work_permit', v_id::text, jsonb_build_object('request', w.id, 'kind', p_kind));
+  PERFORM public.work_notify_staff(w.tenant_id, 'Permiso de trabajo por revisar: ' || w.title, 'Un técnico pidió un permiso.', w.id);
+  RETURN v_id;
+END;
+$$;
+
+CREATE FUNCTION public.review_work_permit(p_permit uuid, p_approve boolean, p_note text, p_hours int DEFAULT 12)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE p public.work_permits; w public.work_requests; v_user uuid;
+BEGIN
+  SELECT * INTO p FROM public.work_permits WHERE id = p_permit FOR UPDATE;
+  IF NOT FOUND OR NOT public.has_tenant_role(p.tenant_id, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'Permiso no encontrado' USING ERRCODE = 'P0002';
+  END IF;
+  IF p.status <> 'requested' THEN RAISE EXCEPTION 'Este permiso ya fue revisado' USING ERRCODE = '55000'; END IF;
+  IF p_approve IS NULL THEN RAISE EXCEPTION 'Decisión inválida' USING ERRCODE = '22023'; END IF;
+  IF p_approve THEN
+    IF p_hours IS NULL OR p_hours NOT BETWEEN 1 AND 168 THEN RAISE EXCEPTION 'La vigencia debe ser de 1 a 168 horas' USING ERRCODE = '22023'; END IF;
+    UPDATE public.work_permits SET status = 'approved', reviewed_by = auth.uid(), reviewed_at = now(), review_note = left(trim(coalesce(p_note, '')), 500),
+      valid_from = now(), valid_until = now() + make_interval(hours => p_hours) WHERE id = p.id;
+  ELSE
+    IF char_length(trim(coalesce(p_note, ''))) < 3 THEN RAISE EXCEPTION 'Indica el motivo del rechazo' USING ERRCODE = '22023'; END IF;
+    UPDATE public.work_permits SET status = 'rejected', reviewed_by = auth.uid(), reviewed_at = now(), review_note = left(trim(p_note), 500) WHERE id = p.id;
+  END IF;
+  INSERT INTO public.audit_logs (tenant_id, actor_id, action, entity_type, entity_id, details)
+  VALUES (p.tenant_id, auth.uid(), CASE WHEN p_approve THEN 'safety.permit_approved' ELSE 'safety.permit_rejected' END, 'work_permit', p.id::text,
+          jsonb_build_object('request', p.request_id, 'kind', p.kind));
+  SELECT * INTO w FROM public.work_requests WHERE id = p.request_id;
+  SELECT m.user_id INTO v_user FROM public.external_members m WHERE m.id = w.assigned_member_id;
+  IF v_user IS NOT NULL THEN
+    PERFORM public.notify(p.tenant_id, v_user, 'work', CASE WHEN p_approve THEN 'Permiso aprobado: ' ELSE 'Permiso rechazado: ' END || w.title, '', 'work', w.id);
+  END IF;
+END;
+$$;
+
+-- Lo cierra el personal o quien tiene asignado el trabajo (si no se había aprobado, se cancela).
+CREATE FUNCTION public.close_work_permit(p_permit uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE p public.work_permits; w public.work_requests; v_staff boolean; v_assignee boolean;
+BEGIN
+  SELECT * INTO p FROM public.work_permits WHERE id = p_permit FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Permiso no encontrado' USING ERRCODE = 'P0002'; END IF;
+  SELECT * INTO w FROM public.work_requests WHERE id = p.request_id;
+  v_staff := public.has_tenant_role(p.tenant_id, ARRAY['admin', 'coordinator']);
+  v_assignee := EXISTS (SELECT 1 FROM public.external_members m WHERE m.id = w.assigned_member_id AND m.user_id = auth.uid() AND m.status = 'active');
+  IF NOT (v_staff OR v_assignee) THEN RAISE EXCEPTION 'Permiso no encontrado' USING ERRCODE = 'P0002'; END IF;
+  IF p.status = 'approved' THEN
+    UPDATE public.work_permits SET status = 'closed', closed_at = now() WHERE id = p.id;
+  ELSIF p.status = 'requested' THEN
+    UPDATE public.work_permits SET status = 'canceled', closed_at = now() WHERE id = p.id;
+  ELSE
+    RAISE EXCEPTION 'Este permiso ya no está activo' USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
+
+-- Entrada: además de Apto, exige los permisos requeridos aprobados y vigentes.
+CREATE OR REPLACE FUNCTION public.work_check_in(p_request uuid, p_lat double precision, p_lng double precision, p_at timestamptz DEFAULT NULL)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_at timestamptz;
+  v_missing text;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  PERFORM public.work_check_geo(p_lat, p_lng);
+  IF w.check_in_at IS NOT NULL THEN RETURN; END IF; -- ya registrada (reintento)
+  IF w.status <> 'assigned' THEN RAISE EXCEPTION 'No puedes registrar entrada en este estado' USING ERRCODE = '55000'; END IF;
+  IF NOT public.member_is_apt(w.tenant_id, w.external_company_id, w.assigned_member_id) THEN
+    RAISE EXCEPTION 'No puedes iniciar: tienes documentos o cursos obligatorios vencidos o faltantes (no eres Apto)' USING ERRCODE = '55000';
+  END IF;
+  SELECT string_agg(k, ', ') INTO v_missing FROM unnest(w.permit_kinds) k
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.work_permits p
+    WHERE p.request_id = w.id AND p.kind = k AND p.status = 'approved' AND p.valid_from <= now() AND p.valid_until > now()
+  );
+  IF v_missing IS NOT NULL THEN
+    RAISE EXCEPTION 'Falta un permiso de trabajo aprobado y vigente (%)', v_missing USING ERRCODE = '55000';
+  END IF;
+  v_at := greatest(public.work_bounded_time(p_at), w.assigned_at);
+  UPDATE public.work_requests SET status = 'in_progress', check_in_at = v_at, updated_at = now() WHERE id = w.id;
+  PERFORM public.work_log(w.id, w.tenant_id, 'check_in', p_lat, p_lng, '', p_at);
+END;
+$$;
+
+-- Salida: los permisos aprobados se cierran solos.
+CREATE OR REPLACE FUNCTION public.work_check_out(p_request uuid, p_lat double precision, p_lng double precision, p_at timestamptz DEFAULT NULL)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  w public.work_requests;
+  v_at timestamptz;
+BEGIN
+  w := public.work_for_assignee(p_request);
+  PERFORM public.work_check_geo(p_lat, p_lng);
+  IF w.check_out_at IS NOT NULL THEN RETURN; END IF; -- ya registrada (reintento)
+  IF w.status <> 'in_progress' THEN RAISE EXCEPTION 'No puedes registrar salida en este estado' USING ERRCODE = '55000'; END IF;
+  v_at := greatest(public.work_bounded_time(p_at), w.check_in_at);
+  UPDATE public.work_requests SET check_out_at = v_at, updated_at = now() WHERE id = w.id;
+  UPDATE public.work_permits SET status = 'closed', closed_at = now() WHERE request_id = w.id AND status IN ('approved', 'requested');
+  PERFORM public.work_log(w.id, w.tenant_id, 'check_out', p_lat, p_lng, '', p_at);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Pase de acceso
+-- ---------------------------------------------------------------------------
+CREATE FUNCTION public.my_access_pass()
+RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE v_code text;
+BEGIN
+  IF auth.uid() IS NULL OR NOT EXISTS (
+    SELECT 1 FROM public.external_members m JOIN public.external_companies c ON c.id = m.external_company_id
+    WHERE m.user_id = auth.uid() AND m.status = 'active' AND c.status = 'active' AND m.role IN ('ext_admin', 'ext_technician')
+  ) THEN
+    RAISE EXCEPTION 'Sin acceso' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO public.access_passes (user_id, code) VALUES (auth.uid(), upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 16)))
+  ON CONFLICT (user_id) DO NOTHING;
+  SELECT code INTO v_code FROM public.access_passes WHERE user_id = auth.uid();
+  RETURN v_code;
+END;
+$$;
+
+-- Si se pierde o se comparte el código, se cambia por uno nuevo.
+CREATE FUNCTION public.rotate_my_access_pass()
+RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM public.my_access_pass();
+  UPDATE public.access_passes SET code = upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 16)), created_at = now() WHERE user_id = auth.uid();
+  RETURN (SELECT code FROM public.access_passes WHERE user_id = auth.uid());
+END;
+$$;
+
+-- p_action: 'check' (solo consulta), 'entry' o 'exit' (registran en la bitácora).
+CREATE FUNCTION public.verify_access_pass(p_tenant uuid, p_code text, p_action text DEFAULT 'check')
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_code text := upper(regexp_replace(coalesce(p_code, ''), '[^0-9A-Fa-f]', '', 'g'));
+  v_user uuid;
+  m public.external_members;
+  v_company text;
+  v_name text;
+  v_apt boolean;
+  v_issues jsonb;
+  v_allowed boolean;
+BEGIN
+  IF NOT public.is_tenant_member(p_tenant) THEN RAISE EXCEPTION 'Sin acceso' USING ERRCODE = '42501'; END IF;
+  IF p_action NOT IN ('check', 'entry', 'exit') THEN RAISE EXCEPTION 'Acción inválida' USING ERRCODE = '22023'; END IF;
+  IF p_action <> 'check' AND NOT public.has_tenant_role(p_tenant, ARRAY['admin', 'coordinator']) THEN
+    RAISE EXCEPTION 'No tienes permiso para registrar accesos' USING ERRCODE = '42501';
+  END IF;
+  -- Freno a quien prueba códigos al azar.
+  IF (SELECT count(*) FROM public.access_events WHERE tenant_id = p_tenant AND created_by = auth.uid() AND kind = 'invalid' AND created_at > now() - interval '10 minutes') >= 10 THEN
+    RAISE EXCEPTION 'Demasiados códigos inválidos. Espera unos minutos.' USING ERRCODE = '55000';
+  END IF;
+
+  SELECT user_id INTO v_user FROM public.access_passes WHERE code = v_code;
+  IF v_user IS NOT NULL THEN
+    SELECT m2.* INTO m FROM public.external_members m2 JOIN public.external_companies c ON c.id = m2.external_company_id
+    WHERE m2.user_id = v_user AND m2.tenant_id = p_tenant AND m2.status = 'active' AND c.status = 'active' AND m2.role IN ('ext_admin', 'ext_technician')
+    ORDER BY m2.created_at LIMIT 1;
+  END IF;
+  IF v_user IS NULL OR m.id IS NULL THEN
+    INSERT INTO public.access_events (tenant_id, kind, created_by) VALUES (p_tenant, 'invalid', auth.uid());
+    RETURN jsonb_build_object('found', false);
+  END IF;
+
+  SELECT c.name INTO v_company FROM public.external_companies c WHERE c.id = m.external_company_id;
+  SELECT COALESCE(NULLIF(p.full_name, ''), p.email) INTO v_name FROM public.profiles p WHERE p.id = v_user;
+  v_apt := public.member_is_apt(p_tenant, m.external_company_id, m.id);
+  SELECT COALESCE(jsonb_agg(x), '[]'::jsonb) INTO v_issues FROM (
+    SELECT 'document' AS kind, i.type_name AS name, i.state
+      FROM public.compliance_items(p_tenant) i
+      WHERE i.company_id = m.external_company_id AND (i.member_id IS NULL OR i.member_id = m.id) AND i.state NOT IN ('valid', 'expiring')
+    UNION ALL
+    SELECT 'course', g.title, g.state FROM public.member_course_gaps(p_tenant, m.id) g
+  ) x;
+
+  v_allowed := CASE p_action WHEN 'entry' THEN v_apt ELSE true END;
+  IF p_action = 'entry' THEN
+    INSERT INTO public.access_events (tenant_id, user_id, member_id, company_id, kind, created_by)
+    VALUES (p_tenant, v_user, m.id, m.external_company_id, CASE WHEN v_apt THEN 'entry' ELSE 'denied' END, auth.uid());
+  ELSIF p_action = 'exit' THEN
+    INSERT INTO public.access_events (tenant_id, user_id, member_id, company_id, kind, created_by)
+    VALUES (p_tenant, v_user, m.id, m.external_company_id, 'exit', auth.uid());
+  END IF;
+  RETURN jsonb_build_object('found', true, 'member_id', m.id, 'name', v_name, 'company', v_company, 'role', m.role,
+                            'apt', v_apt, 'allowed', v_allowed, 'action', p_action, 'issues', v_issues);
+END;
+$$;
+
+CREATE FUNCTION public.list_access_events(p_tenant uuid, p_limit int DEFAULT 50)
+RETURNS TABLE (id uuid, kind text, person text, company text, created_at timestamptz)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NOT public.is_tenant_member(p_tenant) THEN RAISE EXCEPTION 'Sin acceso' USING ERRCODE = '42501'; END IF;
+  RETURN QUERY
+  SELECT e.id, e.kind, COALESCE(NULLIF(p.full_name, ''), p.email), c.name, e.created_at
+  FROM public.access_events e
+  LEFT JOIN public.profiles p ON p.id = e.user_id
+  LEFT JOIN public.external_companies c ON c.id = e.company_id
+  WHERE e.tenant_id = p_tenant AND e.kind <> 'invalid'
+  ORDER BY e.created_at DESC
+  LIMIT least(greatest(COALESCE(p_limit, 50), 1), 200);
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Permisos de ejecución
+-- ---------------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.course_status_for(uuid, uuid), public.member_course_gaps(uuid, uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION
+  public.save_safety_course(uuid, uuid, text, text, text, int, int, boolean, boolean, jsonb),
+  public.course_questions_staff(uuid), public.course_questions_to_take(uuid),
+  public.submit_course_attempt(uuid, int[]), public.record_course_completion(uuid, uuid, date, text),
+  public.my_safety_status(uuid), public.safety_overview(uuid),
+  public.set_work_permit_kinds(uuid, text[]), public.request_work_permit(uuid, text, text, text),
+  public.review_work_permit(uuid, boolean, text, int), public.close_work_permit(uuid),
+  public.my_access_pass(), public.rotate_my_access_pass(),
+  public.verify_access_pass(uuid, text, text), public.list_access_events(uuid, int)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION
+  public.save_safety_course(uuid, uuid, text, text, text, int, int, boolean, boolean, jsonb),
+  public.course_questions_staff(uuid), public.course_questions_to_take(uuid),
+  public.submit_course_attempt(uuid, int[]), public.record_course_completion(uuid, uuid, date, text),
+  public.my_safety_status(uuid), public.safety_overview(uuid),
+  public.set_work_permit_kinds(uuid, text[]), public.request_work_permit(uuid, text, text, text),
+  public.review_work_permit(uuid, boolean, text, int), public.close_work_permit(uuid),
+  public.my_access_pass(), public.rotate_my_access_pass(),
+  public.verify_access_pass(uuid, text, text), public.list_access_events(uuid, int)
+  TO authenticated;
+
+-- Retención: la bitácora de accesos (quién entró y cuándo) se conserva 1 año; los intentos con código inválido, 30 días.
+CREATE OR REPLACE FUNCTION public.retention_cleanup()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  n_notif int; n_events int; n_outbox int; n_rate int; n_inv int; n_access int;
+BEGIN
+  DELETE FROM public.notifications
+   WHERE created_at < now() - interval '365 days'
+      OR (read_at IS NOT NULL AND read_at < now() - interval '180 days');
+  GET DIAGNOSTICS n_notif = ROW_COUNT;
+
+  DELETE FROM public.qss_events WHERE received_at < now() - interval '90 days';
+  GET DIAGNOSTICS n_events = ROW_COUNT;
+
+  DELETE FROM public.qss_outbox WHERE state = 'sent' AND sent_at < now() - interval '90 days';
+  GET DIAGNOSTICS n_outbox = ROW_COUNT;
+
+  DELETE FROM public.rate_limits WHERE window_start < now() - interval '1 day';
+  GET DIAGNOSTICS n_rate = ROW_COUNT;
+
+  DELETE FROM public.invitations
+   WHERE accepted_at IS NULL
+     AND COALESCE(revoked_at, expires_at) < now() - interval '90 days';
+  GET DIAGNOSTICS n_inv = ROW_COUNT;
+
+  DELETE FROM public.access_events
+   WHERE created_at < now() - interval '365 days'
+      OR (kind = 'invalid' AND created_at < now() - interval '30 days');
+  GET DIAGNOSTICS n_access = ROW_COUNT;
+
+  RETURN jsonb_build_object('notifications', n_notif, 'qss_events', n_events, 'qss_outbox', n_outbox,
+                            'rate_limits', n_rate, 'invitations', n_inv, 'access_events', n_access);
+END $$;
+
