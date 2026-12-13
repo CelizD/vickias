@@ -92,6 +92,12 @@ const fixtures = {
     { id: 's2', subject: 'Duda con la factura', module: 'billing', description: 'No encuentro dónde descargar mi factura.', state: 'queued', qss_folio: null, qss_status: 'new', replies: [], created_at: iso(-0.1) },
     { id: 's3', subject: 'Error al invitar', module: 'team', description: 'Resuelto ya.', state: 'sent', qss_folio: 'TCK-2026-0101', qss_status: 'resolved', replies: [], created_at: iso(-8) },
   ],
+  list_schedule: [
+    { entry: 'shift', id: 'h1', member_id: 'e1', member_name: 'Ana Pérez Rodríguez', company_id: 'c1', company_name: 'Servicios Industriales del Norte', starts_at: day(-5) + 'T07:00:00', ends_at: day(-5) + 'T15:00:00', status: 'scheduled', kind: null, note: null, work_title: 'Mantenimiento de compresor 3', location: 'Planta norte', conflict: false, can_edit: true },
+    { entry: 'shift', id: 'h2', member_id: 'e2', member_name: 'Luis Gómez', company_id: 'c1', company_name: 'Servicios Industriales del Norte', starts_at: day(-3) + 'T22:00:00', ends_at: day(-2) + 'T06:00:00', status: 'scheduled', kind: null, note: null, work_title: null, location: '', conflict: true, can_edit: true },
+    { entry: 'block', id: 'b1', member_id: 'e2', member_name: 'Luis Gómez', company_id: 'c1', company_name: 'Servicios Industriales del Norte', starts_at: day(-2) + 'T00:00:00', ends_at: day(-1) + 'T00:00:00', status: 'unavailable', kind: 'vacation', note: null, work_title: null, location: '', conflict: false, can_edit: true },
+    { entry: 'shift', id: 'h3', member_id: 'e1', member_name: 'Ana Pérez Rodríguez', company_id: 'c1', company_name: 'Servicios Industriales del Norte', starts_at: day(0) + 'T08:00:00', ends_at: day(0) + 'T16:00:00', status: 'cancelled', kind: null, note: null, work_title: null, location: '', conflict: false, can_edit: true },
+  ],
   my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
   tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],

@@ -28,7 +28,7 @@ function Chip({ e, onOpen, active }: { e: ScheduleEntry; onOpen: (e: ScheduleEnt
   return (
     <div>
       <button
-        className={`link ${cls}`}
+        className={`chip ${cls}`}
         style={e.status === 'cancelled' ? { textDecoration: 'line-through' } : undefined}
         disabled={!clickable}
         aria-pressed={active}
@@ -67,14 +67,14 @@ export function SchedulePanel({ tenantId, people, canSchedule, canBlock }: { ten
     <section>
       <h2>Turnos y disponibilidad</h2>
       <ErrorNote message={sched.error} />
-      <p>
+      <p className="week-bar">
         <button className="btn" onClick={() => setStart(addDays(start, -7))} aria-label="Semana anterior">←</button>{' '}
         <strong>{days[0]} al {days[6]}</strong>{' '}
         <button className="btn" onClick={() => setStart(addDays(start, 7))} aria-label="Semana siguiente">→</button>{' '}
         <button className="btn ghost" onClick={() => setStart(weekStart(isoDay(new Date())))}>Esta semana</button>
       </p>
       {(canSchedule || canBlock) && !form && people.length > 0 && (
-        <p>
+        <p className="actions">
           {canSchedule && <button className="btn" onClick={() => { setS({ ...s, memberId: pick(s.memberId) }); setForm('shift') }}>Programar turno</button>}{' '}
           {canBlock && <button className="btn" onClick={() => { setB({ ...b, memberId: pick(b.memberId) }); setForm('block') }}>Marcar no disponible</button>}
         </p>
@@ -129,7 +129,7 @@ export function SchedulePanel({ tenantId, people, canSchedule, canBlock }: { ten
           <button className="btn ghost" onClick={() => setForm(null)}>Cancelar</button>
         </div>
       )}
-      {conflicts > 0 && <p role="alert" className="muted">⚠ {conflicts} turno(s) caen en días no disponibles de la persona.</p>}
+      {conflicts > 0 && <p role="alert" className="banner warn">⚠ {conflicts} turno(s) caen en días no disponibles de la persona.</p>}
       {open && (
         <div className="card">
           <strong>{open.member_name}</strong> · {entryLabel(open)}
@@ -148,17 +148,17 @@ export function SchedulePanel({ tenantId, people, canSchedule, canBlock }: { ten
         </div>
       )}
       {sched.loading && !sched.data ? <p className="muted">Cargando…</p> : rows.length === 0 ? <p className="muted">No hay personas para mostrar.</p> : (
-        <div style={{ overflowX: 'auto' }}>
-          <table>
+        <div className="table-scroll" style={{ overflowX: 'auto' }}>
+          <table className="schedule-grid">
             <thead>
-              <tr><th scope="col">Persona</th>{days.map((d, i) => <th scope="col" key={d}>{dayHeader(d, i)}</th>)}</tr>
+              <tr><th scope="col">Persona</th>{days.map((d, i) => <th scope="col" key={d} className={d === isoDay(new Date()) ? 'today' : undefined}>{dayHeader(d, i)}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.person.id}>
                   <th scope="row">{r.person.name}</th>
                   {r.cells.map((cell, i) => (
-                    <td key={days[i]}>
+                    <td key={days[i]} className={days[i] === isoDay(new Date()) ? 'today' : undefined}>
                       {cell.map((e) => <Chip key={`${e.entry}-${e.id}`} e={e} active={open?.id === e.id} onOpen={setOpen} />)}
                     </td>
                   ))}

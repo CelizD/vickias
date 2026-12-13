@@ -276,7 +276,7 @@ function Access({ tenantId, canManage, initialCode }: { tenantId: string; canMan
       <h2>Control de acceso</h2>
       <p className="muted">Escanea el QR del pase con la cámara del teléfono, o escribe el código que muestra la persona.</p>
       <ErrorNote message={error} />
-      <div className="card form">
+      <div className="card form access-form">
         <label>Código del pase <input value={code} maxLength={30} autoComplete="off" onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-XXXX-XXXX" /></label>
         <div className="row">
           <button className="btn" disabled={busy || !code.trim()} onClick={() => void run('check')}>Verificar</button>
@@ -286,7 +286,7 @@ function Access({ tenantId, canManage, initialCode }: { tenantId: string; canMan
       </div>
       {result && !result.found && <p className="error" role="alert">Código no válido para esta empresa.</p>}
       {result?.found && (
-        <div className="card" role="status">
+        <div className={`card verdict ${result.apt ? 'verdict-ok' : 'verdict-bad'}`} role="status">
           <p>
             <strong>{result.name}</strong> <span className="muted">{result.company}</span>{' '}
             <span className={`badge ${result.apt ? 'ok' : 'bad'}`}>{result.apt ? 'Apto' : 'No apto'}</span>
