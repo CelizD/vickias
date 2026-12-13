@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
+import { BillingPanel, PlanBanner } from '../components/BillingPanel'
 import { DocumentsPanel } from '../components/DocumentsPanel'
 import { ExternalsPanel } from '../components/ExternalsPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
@@ -10,13 +11,14 @@ import { listCompanies } from '../lib/api'
 import type { TenantMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'externos' | 'documentos' | 'mensajes' | 'comunicados' | 'equipo'
+type Tab = 'externos' | 'documentos' | 'mensajes' | 'comunicados' | 'equipo' | 'plan'
 const TABS: Array<[Tab, string]> = [
   ['externos', 'Externos'],
   ['documentos', 'Documentos'],
   ['mensajes', 'Mensajes'],
   ['comunicados', 'Comunicados'],
   ['equipo', 'Equipo'],
+  ['plan', 'Plan y facturación'],
 ]
 const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos' }
 
@@ -43,6 +45,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
           </select>
         </label>
       )}
+      <PlanBanner key={current.tenant.id} tenantId={current.tenant.id} />
       <nav className="tabs">
         {TABS.map(([key, label]) => (
           <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
@@ -67,6 +70,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
         <AnnouncementsPanel key={current.tenant.id} tenantId={current.tenant.id} mode="staff" canPublish={canManage} canAck={false} companies={list} />
       )}
       {tab === 'equipo' && <TeamPanel key={current.tenant.id} tenant={current.tenant} isAdmin={current.role === 'admin'} />}
+      {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} />}
     </Shell>
   )
 }

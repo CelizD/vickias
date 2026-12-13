@@ -7,6 +7,7 @@ import { isSupabaseConfigured } from './lib/supabase'
 import { useAsync } from './lib/useAsync'
 import { AcceptInvitePage } from './pages/AcceptInvitePage'
 import { LoginPage } from './pages/LoginPage'
+import { OperatorPage } from './pages/OperatorPage'
 import { OnboardingPage } from './pages/OnboardingPage'
 import { PanelPage } from './pages/PanelPage'
 import { PortalPage } from './pages/PortalPage'
@@ -44,6 +45,7 @@ export function App() {
     <AuthProvider>
       <Routes>
         <Route path="/invitar/:token" element={<AcceptInvitePage />} />
+        <Route path="/operador" element={<OperatorPage />} />
         <Route path="/" element={<Home />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

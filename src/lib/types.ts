@@ -169,3 +169,48 @@ export interface AppNotification {
   read_at: string | null
   created_at: string
 }
+
+export interface BillingOverview {
+  plan_code: string
+  plan_name: string
+  status: 'trialing' | 'active' | 'past_due' | 'canceled' | 'suspended'
+  access: 'full' | 'restricted'
+  trial_ends_at: string | null
+  current_period_end: string | null
+  grace_ends_at: string | null
+  cancel_at_period_end: boolean
+  max_externals: number
+  used_externals: number
+  can_manage: boolean
+  has_billing: boolean
+}
+
+export interface PlanInfo {
+  code: string
+  name: string
+  max_externals: number
+  purchasable: boolean
+}
+
+export interface OperatorTenant {
+  tenant_id: string
+  name: string
+  slug: string
+  created_at: string
+  plan_code: string
+  status: string
+  access: string
+  trial_ends_at: string | null
+  current_period_end: string | null
+  externals_active: number
+  companies: number
+  staff: number
+}
+
+export interface OperatorPlan {
+  code: string
+  name: string
+  max_externals: number
+  purchasable: boolean
+  stripe_price_id: string | null
+}

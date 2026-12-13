@@ -69,3 +69,7 @@ textarea { font: inherit; padding: 0.55rem 0.65rem; border: 1px solid #c3c9d9; b
 .sev-info { border-left: 4px solid #2b59c3; }
 .bell + span { margin-left: 0.5rem; }
 .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.banner { padding: 0.6rem 0.9rem; border-radius: 8px; margin: 0.5rem 0; }
+.banner.warn { background: #fff4d6; color: #7a5a00; }
+.banner.bad { background: #fdeceb; color: #b3261e; }
+progress { width: 100%; }

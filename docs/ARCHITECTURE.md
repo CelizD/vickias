@@ -13,7 +13,7 @@
 |---|---|
 | Equipo de la empresa cliente (admin, coordinador, viewer) | `tenant_members` |
 | Empresa externa y sus técnicos | `external_companies`, `external_members` (Fase 1) |
-| Operador del producto | consola interna con service role (Fase 4) |
+| Operador del producto | consola `/operador`: funciones SQL que exigen estar en `platform_operators`; no da acceso a datos de las empresas |
 
 ## Integración con QSS (camino A, Fase 6)
 - **QSS → Communication:** webhook firmado (`X-QSS-Signature: t=<ts>,v1=<hmac-sha256>`) con
@@ -68,3 +68,13 @@
   `/api/send-invitation`: solo quien creó la invitación puede pedirlo, una sola vez; el destinatario y el contenido salen de la base de datos,
   nunca del cliente, así que no sirve como relé de correo. Todo el contenido de usuario se escapa en el HTML.
 - **Pendiente:** push (Fase 5, junto con el *service worker* de modo sin conexión) y adjuntos en mensajes.
+
+## Cobro (Fase 4)
+- **Fuente de verdad:** la tabla `subscriptions` en Postgres; Stripe solo la actualiza mediante el webhook `/api/stripe-webhook`
+  (firma verificada, evento idempotente en `stripe_events`, eventos viejos descartados, nunca se mezclan clientes entre empresas).
+- **Unidad de cobro:** "externo activo" = fila activa en `external_members`. Cada plan tiene `max_externals`; las invitaciones
+  pendientes reservan lugar. El límite y el modo restringido se aplican con *triggers* en la base de datos, no solo en la interfaz.
+- **Acceso:** `tenant_access()` → `full` (prueba vigente, activo, pago pendiente dentro de 7 días de gracia, cancelada hasta fin de periodo)
+  o `restricted` (solo lectura: se puede consultar todo, no crear ni enviar). Nunca se borran datos por impago.
+- **Operador:** `platform_operators` + funciones `operator_*` (cambios con motivo obligatorio y bitácora). Ser operador no concede acceso a datos de empresas.
+- **Alta de un operador:** `insert into platform_operators(user_id) values ('<uuid del usuario>');` desde el editor SQL de Supabase.

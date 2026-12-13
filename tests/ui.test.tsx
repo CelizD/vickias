@@ -9,6 +9,10 @@ vi.mock('../src/lib/auth', () => ({
 }))
 
 const api = vi.hoisted(() => {
+  const overview = (o: Record<string, unknown> = {}) => ({
+    plan_code: 'trial', plan_name: 'Prueba', status: 'trialing', access: 'full', trial_ends_at: new Date(Date.now() + 10 * 86400000).toISOString(),
+    current_period_end: null, grace_ends_at: null, cancel_at_period_end: false, max_externals: 25, used_externals: 4, can_manage: true, has_billing: false, ...o,
+  })
   const noop = () => Promise.resolve()
   return {
     listCompanies: vi.fn(() => Promise.resolve([{ id: 'c1', name: 'Acme', kind: 'contractor', tax_id: '', contact_name: '', contact_email: '', contact_phone: '', status: 'active' }])),
@@ -43,6 +47,10 @@ const api = vi.hoisted(() => {
     setExternalMemberStatus: vi.fn(noop),
     createCompany: vi.fn(noop),
     setCompanyStatus: vi.fn(noop),
+    billingOverview: vi.fn(() => Promise.resolve(overview())),
+    listPlans: vi.fn(() => Promise.resolve([{ code: 'trial', name: 'Prueba', max_externals: 25, purchasable: false }, { code: 'growth', name: 'Growth', max_externals: 100, purchasable: true }])),
+    startCheckout: vi.fn(() => Promise.resolve('about:blank#checkout')),
+    openPortal: vi.fn(() => Promise.resolve('about:blank#portal')),
   }
 })
 vi.mock('../src/lib/api', () => api)
@@ -50,10 +58,17 @@ vi.mock('../src/lib/api', () => api)
 import { PanelPage } from '../src/pages/PanelPage'
 import { PortalPage } from '../src/pages/PortalPage'
 
+const overviewFor = (o: Record<string, unknown>) => ({
+  plan_code: 'trial', plan_name: 'Prueba', status: 'trialing', access: 'full', trial_ends_at: new Date(Date.now() + 10 * 86400000).toISOString(),
+  current_period_end: null, grace_ends_at: null, cancel_at_period_end: false, max_externals: 25, used_externals: 4, can_manage: true, has_billing: false, ...o,
+})
 const tenant = { id: 't', name: 'Empresa A' }
 const company = { id: 'c1', name: 'Acme' }
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.billingOverview.mockImplementation(() => Promise.resolve(overviewFor({})))
+})
 afterEach(cleanup)
 
 describe('panel de la empresa', () => {
@@ -99,6 +114,40 @@ describe('panel de la empresa', () => {
     fireEvent.click(within(dialog).getByText('Seguridad: Simulacro mañana'))
     await waitFor(() => expect(api.markNotificationsRead).toHaveBeenCalledWith(['n1']))
     expect(await screen.findByText('Simulacro mañana', { selector: 'strong' })).toBeTruthy() // pestaña Comunicados
+  })
+})
+
+describe('plan y facturación', () => {
+  it('muestra uso del plan y permite contratar a un administrador', async () => {
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'admin', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Plan y facturación' }))
+    expect(await screen.findByText('En prueba')).toBeTruthy()
+    expect(screen.getByText(/de 25/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Contratar Prueba' })).toBeNull() // no vendible
+    fireEvent.click(await screen.findByRole('button', { name: 'Contratar Growth' }))
+    await waitFor(() => expect(api.startCheckout).toHaveBeenCalledWith('t', 'growth'))
+  })
+
+  it('quien no administra ve el plan pero no puede contratar', async () => {
+    api.billingOverview.mockImplementation(() => Promise.resolve(overviewFor({ can_manage: false })))
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'coordinator', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Plan y facturación' }))
+    expect(await screen.findByText(/Solo un administrador/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Contratar/ })).toBeNull()
+  })
+
+  it('con la cuenta restringida avisa en todo el panel', async () => {
+    api.billingOverview.mockImplementation(() => Promise.resolve(overviewFor({ access: 'restricted' })))
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'admin', tenant }]} /></MemoryRouter>)
+    expect(await screen.findByText(/La prueba gratuita terminó/)).toBeTruthy()
+  })
+
+  it('con pago pendiente ofrece administrar el método de pago', async () => {
+    api.billingOverview.mockImplementation(() => Promise.resolve(overviewFor({ status: 'past_due', has_billing: true, grace_ends_at: new Date(Date.now() + 86400000).toISOString() })))
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'admin', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Plan y facturación' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Administrar suscripción/ }))
+    await waitFor(() => expect(api.openPortal).toHaveBeenCalledWith('t'))
   })
 })
 

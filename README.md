@@ -40,3 +40,14 @@ Sin esas variables la app solo muestra una pantalla de estado.
   Ambas exigen `CRON_SECRET` (mínimo 16 caracteres). **Las tareas que corren más de una vez al día requieren plan Pro de Vercel**;
   en el plan Hobby cambia `*/15 * * * *` por una frecuencia diaria (`0 14 * * *`) o el despliegue será rechazado.
 - `SUPABASE_SERVICE_ROLE_KEY` solo va en variables de entorno del servidor (Vercel), nunca en el navegador ni con prefijo `VITE_`.
+
+## Cobro con Stripe
+1. En Stripe crea un producto por plan (Starter, Growth, Scale) con su precio mensual y copia cada `price_…`.
+2. Variables de servidor en Vercel: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`.
+3. Webhook en Stripe → `https://TU-DOMINIO/api/stripe-webhook` con los eventos `checkout.session.completed`,
+   `customer.subscription.created|updated|deleted`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`.
+4. Activa y configura el *Customer portal* de Stripe (método de pago, cancelar, cambiar de plan).
+5. Hazte operador (`insert into platform_operators(user_id) values ('<tu uuid>');`), entra a `/operador`, y en **Planes** pega el
+   `price_…` de cada plan y ajusta los límites de externos. Hasta entonces nadie puede contratar.
+6. Cada empresa nueva recibe 14 días de prueba. Al terminar sin pagar queda en solo lectura (no se borra nada).
+Los límites actuales (25/25/100/500 externos) son provisionales: edítalos en la consola.

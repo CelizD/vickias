@@ -2,6 +2,10 @@ import { buildStoragePath, validateFile } from './documents'
 import { supabase } from './supabase'
 import type {
   AckRow,
+  BillingOverview,
+  OperatorPlan,
+  OperatorTenant,
+  PlanInfo,
   Announcement,
   AppNotification,
   ChatMessage,
@@ -447,4 +451,65 @@ export async function sendInvitationEmail(token: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+// ---------- Facturación ----------
+
+export async function billingOverview(tenantId: string): Promise<BillingOverview | null> {
+  const { data, error } = await db().rpc('billing_overview', { p_tenant: tenantId })
+  fail(error)
+  return ((data as BillingOverview[] | null) ?? [])[0] ?? null
+}
+
+export async function listPlans(): Promise<PlanInfo[]> {
+  const { data, error } = await db().from('plans').select('code, name, max_externals, purchasable').order('sort_order')
+  fail(error)
+  return data as PlanInfo[]
+}
+
+async function billingPost(path: string, body: Record<string, unknown>): Promise<string> {
+  const { data } = await db().auth.getSession()
+  const jwt = data.session?.access_token
+  if (!jwt) throw new Error('Sesión expirada.')
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` }, body: JSON.stringify(body) })
+  const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string }
+  if (!res.ok || !json.url) throw new Error(json.error ?? 'No se pudo abrir el pago.')
+  return json.url
+}
+
+export const startCheckout = (tenantId: string, planCode: string) => billingPost('/api/billing/checkout', { tenantId, planCode })
+export const openPortal = (tenantId: string) => billingPost('/api/billing/portal', { tenantId })
+
+export async function isPlatformOperator(): Promise<boolean> {
+  const { data, error } = await db().rpc('is_platform_operator')
+  fail(error)
+  return data === true
+}
+
+export async function operatorOverview(): Promise<OperatorTenant[]> {
+  const { data, error } = await db().rpc('operator_overview')
+  fail(error)
+  return data as OperatorTenant[]
+}
+
+export async function operatorPlans(): Promise<OperatorPlan[]> {
+  const { data, error } = await db().rpc('operator_list_plans')
+  fail(error)
+  return data as OperatorPlan[]
+}
+
+export async function operatorUpdateSubscription(input: { tenantId: string; plan: string | null; status: string | null; trialEnds: string | null; note: string }): Promise<void> {
+  const { error } = await db().rpc('operator_update_subscription', {
+    p_tenant: input.tenantId,
+    p_plan: input.plan,
+    p_status: input.status,
+    p_trial_ends: input.trialEnds,
+    p_note: input.note,
+  })
+  fail(error)
+}
+
+export async function operatorUpdatePlan(code: string, maxExternals: number | null, priceId: string | null): Promise<void> {
+  const { error } = await db().rpc('operator_update_plan', { p_code: code, p_max_externals: maxExternals, p_price_id: priceId })
+  fail(error)
 }

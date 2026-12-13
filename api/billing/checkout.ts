@@ -1,0 +1,27 @@
+import type { VercelRequest, VercelResponse } from '@vercel/node'
+import { startCheckout } from '../_lib/billing'
+import { adminClient, checkoutDeps, stripeClient } from '../_lib/stripe'
+
+export default async function handler(req: VercelRequest, res: VercelResponse) {
+  res.setHeader('Cache-Control', 'no-store')
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST')
+    res.status(405).json({ error: 'Método no permitido' })
+    return
+  }
+  const admin = adminClient()
+  const stripe = stripeClient()
+  if (!admin || !stripe) {
+    res.status(500).json({ error: 'Servidor sin configurar' })
+    return
+  }
+  const body = (req.body ?? {}) as { tenantId?: unknown; planCode?: unknown }
+  try {
+    const deps = checkoutDeps(admin, stripe)
+    const result = await startCheckout(deps, req.headers.authorization, body.tenantId, body.planCode)
+    res.status(result.status).json(result.body)
+  } catch (err) {
+    console.error('billing/checkout failed', err instanceof Error ? err.message : 'unknown')
+    res.status(502).json({ error: 'No se pudo conectar con el proveedor de pagos' })
+  }
+}
