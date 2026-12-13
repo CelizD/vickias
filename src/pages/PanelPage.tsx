@@ -1,19 +1,36 @@
 import { useState } from 'react'
+import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { DocumentsPanel } from '../components/DocumentsPanel'
 import { ExternalsPanel } from '../components/ExternalsPanel'
+import { MessagesPanel } from '../components/MessagesPanel'
+import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
 import { Shell } from '../components/Shell'
 import { TeamPanel } from '../components/TeamPanel'
+import { listCompanies } from '../lib/api'
 import type { TenantMembership } from '../lib/types'
+import { useAsync } from '../lib/useAsync'
 
-/** Panel de la empresa cliente: externos y equipo. */
+type Tab = 'externos' | 'documentos' | 'mensajes' | 'comunicados' | 'equipo'
+const TABS: Array<[Tab, string]> = [
+  ['externos', 'Externos'],
+  ['documentos', 'Documentos'],
+  ['mensajes', 'Mensajes'],
+  ['comunicados', 'Comunicados'],
+  ['equipo', 'Equipo'],
+]
+const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos' }
+
+/** Panel de la empresa cliente. */
 export function PanelPage({ memberships }: { memberships: TenantMembership[] }) {
   const [index, setIndex] = useState(0)
-  const [tab, setTab] = useState<'externos' | 'documentos' | 'equipo'>('externos')
+  const [tab, setTab] = useState<Tab>('externos')
   const current = memberships[Math.min(index, memberships.length - 1)]
   const canManage = current.role === 'admin' || current.role === 'coordinator'
+  const companies = useAsync(() => listCompanies(current.tenant.id), [current.tenant.id])
+  const list = (companies.data ?? []).filter((c) => c.status === 'active').map((c) => ({ id: c.id, name: c.name }))
 
   return (
-    <Shell title={current.tenant.name} subtitle="Panel de la empresa">
+    <Shell title={current.tenant.name} subtitle="Panel de la empresa" right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}>
       {memberships.length > 1 && (
         <label className="inline">
           Empresa:{' '}
@@ -27,23 +44,29 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
         </label>
       )}
       <nav className="tabs">
-        <button className={tab === 'externos' ? 'active' : ''} onClick={() => setTab('externos')}>
-          Externos
-        </button>
-        <button className={tab === 'documentos' ? 'active' : ''} onClick={() => setTab('documentos')}>
-          Documentos
-        </button>
-        <button className={tab === 'equipo' ? 'active' : ''} onClick={() => setTab('equipo')}>
-          Equipo
-        </button>
+        {TABS.map(([key, label]) => (
+          <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
       </nav>
-      {tab === 'externos' ? (
-        <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />
-      ) : tab === 'documentos' ? (
-        <DocumentsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />
-      ) : (
-        <TeamPanel key={current.tenant.id} tenant={current.tenant} isAdmin={current.role === 'admin'} />
+      {tab === 'externos' && <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
+      {tab === 'documentos' && <DocumentsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
+      {tab === 'mensajes' && (
+        <MessagesPanel
+          key={current.tenant.id}
+          tenantId={current.tenant.id}
+          companies={list}
+          mode="staff"
+          canWrite={canManage}
+          canChooseAudience
+          canClose={canManage}
+        />
       )}
+      {tab === 'comunicados' && (
+        <AnnouncementsPanel key={current.tenant.id} tenantId={current.tenant.id} mode="staff" canPublish={canManage} canAck={false} companies={list} />
+      )}
+      {tab === 'equipo' && <TeamPanel key={current.tenant.id} tenant={current.tenant} isAdmin={current.role === 'admin'} />}
     </Shell>
   )
 }

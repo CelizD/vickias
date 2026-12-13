@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useState } from 'react'
+import { getEmailEnabled, listNotifications, markNotificationsRead, setEmailEnabled } from '../lib/api'
+import { useAuth } from '../lib/auth'
+import type { AppNotification } from '../lib/types'
+
+export type NavTarget = 'messages' | 'announcements' | 'documents'
+
+/** Campana con avisos dentro de la app. Se actualiza cada minuto y al abrirse. */
+export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarget) => void }) {
+  const { session } = useAuth()
+  const userId = session?.user.id
+  const [items, setItems] = useState<AppNotification[]>([])
+  const [open, setOpen] = useState(false)
+  const [emailOn, setEmailOn] = useState(true)
+
+  const refresh = useCallback(() => {
+    listNotifications()
+      .then(setItems)
+      .catch(() => undefined)
+  }, [])
+
+  useEffect(() => {
+    refresh()
+    const t = setInterval(refresh, 60_000)
+    return () => clearInterval(t)
+  }, [refresh])
+
+  useEffect(() => {
+    if (open && userId) void getEmailEnabled(userId).then(setEmailOn).catch(() => undefined)
+  }, [open, userId])
+
+  const unread = items.filter((n) => !n.read_at)
+
+  return (
+    <div className="bell">
+      <button
+        className="btn ghost"
+        aria-label={`Notificaciones${unread.length ? `, ${unread.length} sin leer` : ''}`}
+        onClick={() => {
+          setOpen(!open)
+          if (!open) refresh()
+        }}
+      >
+        🔔{unread.length > 0 && <span className="count">{unread.length > 9 ? '9+' : unread.length}</span>}
+      </button>
+      {open && (
+        <div className="bell-panel" role="dialog" aria-label="Notificaciones">
+          <div className="row between">
+            <strong>Notificaciones</strong>
+            {unread.length > 0 && (
+              <button
+                className="btn link"
+                onClick={() => void markNotificationsRead(unread.map((n) => n.id)).then(refresh)}
+              >
+                Marcar todo como leído
+              </button>
+            )}
+          </div>
+          {items.length === 0 && <p className="muted">No tienes notificaciones.</p>}
+          <ul className="plain-list">
+            {items.map((n) => (
+              <li key={n.id} className={n.read_at ? '' : 'unread'}>
+                <button
+                  className="btn link"
+                  onClick={() => {
+                    void markNotificationsRead([n.id]).then(refresh)
+                    setOpen(false)
+                    onNavigate(n.target)
+                  }}
+                >
+                  <strong>{n.title}</strong>
+                  {n.body && <span className="muted"> {n.body.slice(0, 90)}</span>}
+                  <span className="muted"> · {new Date(n.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {userId && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={emailOn}
+                onChange={(e) => {
+                  setEmailOn(e.target.checked)
+                  void setEmailEnabled(userId, e.target.checked)
+                }}
+              />
+              Recibir también por correo
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

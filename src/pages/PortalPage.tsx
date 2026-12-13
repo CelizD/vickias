@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
+import { MessagesPanel } from '../components/MessagesPanel'
+import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
 import { PortalDocuments } from '../components/PortalDocuments'
 import { InviteBox } from '../components/InviteBox'
 import { ErrorNote, Shell } from '../components/Shell'
@@ -6,14 +9,29 @@ import { listExternalPeople, listInvitations, revokeInvitation, setExternalMembe
 import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-/** Portal de la persona externa: sus empresas cliente y, si es responsable, su equipo. */
+type Tab = 'comunicados' | 'mensajes' | 'documentos' | 'equipo'
+const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos' }
+
+/** Portal de la persona externa: comunicados, mensajes, documentos y, si es responsable, su equipo. */
 export function PortalPage({ memberships }: { memberships: ExternalMembership[] }) {
   const [index, setIndex] = useState(0)
+  const [tab, setTab] = useState<Tab>('comunicados')
   const m = memberships[Math.min(index, memberships.length - 1)]
   const isLead = m.role === 'ext_admin'
+  const canWrite = m.role === 'ext_admin' || m.role === 'ext_technician'
+  const tabs: Array<[Tab, string]> = [
+    ['comunicados', 'Comunicados'],
+    ['mensajes', 'Mensajes'],
+    ['documentos', 'Documentos'],
+    ...(isLead ? ([['equipo', 'Mi equipo']] as Array<[Tab, string]>) : []),
+  ]
 
   return (
-    <Shell title={m.company.name} subtitle={`Trabajas con ${m.tenant.name}`}>
+    <Shell
+      title={m.company.name}
+      subtitle={`Trabajas con ${m.tenant.name}`}
+      right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
+    >
       {memberships.length > 1 && (
         <label className="inline">
           Cliente:{' '}
@@ -26,17 +44,32 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
           </select>
         </label>
       )}
-      <div className="card">
-        <p>
-          Tu rol: <span className="badge">{EXT_ROLE_LABEL[m.role]}</span>
-        </p>
-        <p className="muted">
-          Aquí aparecerán los comunicados, documentos y trabajos que {m.tenant.name} te asigne. Esas secciones llegan en las
-          siguientes fases.
-        </p>
-      </div>
-      <PortalDocuments key={`docs-${m.id}`} membership={m} />
-      {isLead && <TeamSection key={m.id} membership={m} />}
+      <p className="muted">
+        Tu rol: <span className="badge">{EXT_ROLE_LABEL[m.role]}</span>
+      </p>
+      <nav className="tabs">
+        {tabs.map(([key, label]) => (
+          <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {tab === 'comunicados' && (
+        <AnnouncementsPanel key={`a-${m.id}`} tenantId={m.tenant.id} mode="external" canPublish={false} canAck={canWrite} companies={[m.company]} />
+      )}
+      {tab === 'mensajes' && (
+        <MessagesPanel
+          key={`m-${m.id}`}
+          tenantId={m.tenant.id}
+          companies={[m.company]}
+          mode="external"
+          canWrite={canWrite}
+          canChooseAudience={isLead}
+          canClose={false}
+        />
+      )}
+      {tab === 'documentos' && <PortalDocuments key={`d-${m.id}`} membership={m} />}
+      {tab === 'equipo' && isLead && <TeamSection key={`t-${m.id}`} membership={m} />}
     </Shell>
   )
 }

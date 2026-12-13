@@ -1,12 +1,18 @@
 import { buildStoragePath, validateFile } from './documents'
 import { supabase } from './supabase'
 import type {
+  AckRow,
+  Announcement,
+  AppNotification,
+  ChatMessage,
   CompanyKind,
   ComplianceItem,
   ComplianceSummary,
   DocumentAlert,
   DocumentType,
   PendingDocument,
+  Severity,
+  Thread,
   ExtRole,
   ExternalCompany,
   ExternalPerson,
@@ -289,5 +295,156 @@ export async function uploadDocument(input: {
     // No dejar archivos huérfanos si el registro falló.
     await db().storage.from(DOCS_BUCKET).remove([path])
     throw new Error(error.message)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Mensajes, comunicados y notificaciones (Fase 3)
+// ---------------------------------------------------------------------------
+export async function listThreads(tenantId: string): Promise<Thread[]> {
+  const { data, error } = await db()
+    .from('threads')
+    .select('id, external_company_id, subject, audience, created_by, closed_at, last_message_at')
+    .eq('tenant_id', tenantId)
+    .order('last_message_at', { ascending: false })
+    .limit(100)
+  fail(error)
+  return data as Thread[]
+}
+
+export async function threadUnreadCounts(): Promise<Map<string, number>> {
+  const { data, error } = await db().rpc('thread_unread_counts')
+  fail(error)
+  return new Map(((data ?? []) as Array<{ thread_id: string; unread: number }>).map((r) => [r.thread_id, r.unread]))
+}
+
+export async function listMessages(threadId: string): Promise<ChatMessage[]> {
+  const { data, error } = await db()
+    .from('messages')
+    .select('id, sender_id, sender_name, sender_side, body, created_at')
+    .eq('thread_id', threadId)
+    .order('created_at')
+    .limit(500)
+  fail(error)
+  return data as ChatMessage[]
+}
+
+export async function createThread(companyId: string, subject: string, audience: 'leads' | 'all', body: string): Promise<string> {
+  const { data, error } = await db().rpc('create_thread', { p_company: companyId, p_subject: subject, p_audience: audience, p_body: body })
+  fail(error)
+  return data as string
+}
+
+export async function postMessage(threadId: string, body: string): Promise<void> {
+  const { error } = await db().rpc('post_message', { p_thread: threadId, p_body: body })
+  fail(error)
+}
+
+export async function markThreadRead(threadId: string): Promise<void> {
+  const { error } = await db().rpc('mark_thread_read', { p_thread: threadId })
+  fail(error)
+}
+
+export async function setThreadClosed(threadId: string, closed: boolean): Promise<void> {
+  const { error } = await db().rpc('set_thread_closed', { p_thread: threadId, p_closed: closed })
+  fail(error)
+}
+
+export async function listAnnouncements(tenantId: string): Promise<Announcement[]> {
+  const { data, error } = await db()
+    .from('announcements')
+    .select('id, title, body, severity, target, requires_ack, ack_due_on, published_at, archived_at')
+    .eq('tenant_id', tenantId)
+    .order('published_at', { ascending: false })
+    .limit(100)
+  fail(error)
+  return data as Announcement[]
+}
+
+export async function myAcknowledgedIds(userId: string): Promise<Set<string>> {
+  const { data, error } = await db().from('announcement_acks').select('announcement_id').eq('user_id', userId)
+  fail(error)
+  return new Set((data as Array<{ announcement_id: string }>).map((r) => r.announcement_id))
+}
+
+export async function announcementAckRows(tenantId: string): Promise<AckRow[]> {
+  const { data, error } = await db().rpc('announcement_ack_rows', { p_tenant: tenantId })
+  fail(error)
+  return (data ?? []) as AckRow[]
+}
+
+export async function publishAnnouncement(input: {
+  tenantId: string
+  title: string
+  body: string
+  severity: Severity
+  requiresAck: boolean
+  ackDueOn: string | null
+  companyIds: string[]
+}): Promise<void> {
+  const { error } = await db().rpc('publish_announcement', {
+    p_tenant: input.tenantId,
+    p_title: input.title,
+    p_body: input.body,
+    p_severity: input.severity,
+    p_requires_ack: input.requiresAck,
+    p_ack_due: input.ackDueOn,
+    p_companies: input.companyIds.length > 0 ? input.companyIds : null,
+  })
+  fail(error)
+}
+
+export async function acknowledgeAnnouncement(id: string): Promise<void> {
+  const { error } = await db().rpc('acknowledge_announcement', { p_announcement: id })
+  fail(error)
+}
+
+export async function archiveAnnouncement(id: string): Promise<void> {
+  const { error } = await db().rpc('archive_announcement', { p_announcement: id })
+  fail(error)
+}
+
+export async function listNotifications(): Promise<AppNotification[]> {
+  const { data, error } = await db()
+    .from('notifications')
+    .select('id, kind, title, body, target, read_at, created_at')
+    .order('created_at', { ascending: false })
+    .limit(30)
+  fail(error)
+  return data as AppNotification[]
+}
+
+export async function markNotificationsRead(ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  const { error } = await db().from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)
+  fail(error)
+}
+
+export async function getEmailEnabled(userId: string): Promise<boolean> {
+  const { data, error } = await db().from('notification_preferences').select('email_enabled').eq('user_id', userId).maybeSingle()
+  fail(error)
+  return (data as { email_enabled: boolean } | null)?.email_enabled ?? true
+}
+
+export async function setEmailEnabled(userId: string, enabled: boolean): Promise<void> {
+  const { error } = await db().from('notification_preferences').upsert({ user_id: userId, email_enabled: enabled, updated_at: new Date().toISOString() })
+  fail(error)
+}
+
+/** Pide al servidor enviar el correo de una invitación recién creada. Falla en silencio: el enlace siempre se muestra. */
+export async function sendInvitationEmail(token: string): Promise<boolean> {
+  try {
+    const { data } = await db().auth.getSession()
+    const jwt = data.session?.access_token
+    if (!jwt) return false
+    const res = await fetch('/api/send-invitation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` },
+      body: JSON.stringify({ token }),
+    })
+    if (!res.ok) return false
+    return ((await res.json()) as { sent?: boolean }).sent === true
+  } catch {
+    return false
   }
 }

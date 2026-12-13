@@ -50,3 +50,21 @@
 - **Alertas:** `generate_document_alerts()` (solo `service_role`) crea un aviso por documento y nivel (`d30`, `d15`, `d7`, `expired`),
   idempotente. La invoca el cron diario `/api/cron/document-alerts`, protegido con `CRON_SECRET`. La Fase 3 las envía por correo/push.
 - **Pendiente para fases posteriores:** que `Apto` bloquee el check-in y la asignación de trabajos (Fase 5).
+
+## Comunicación (Fase 3)
+- **Conversaciones** (`threads`, `messages`): cada una pertenece a una empresa externa. La *audiencia* decide quién la ve del lado externo:
+  `leads` (responsables) o `all` (todo el equipo activo). Siempre la ve quien la creó y todo el equipo de la empresa cliente.
+  Los técnicos solo pueden abrir hilos para responsables. Los lectores (externos o del personal) leen pero no escriben.
+- **Mensajes inalterables:** no hay UPDATE ni DELETE; se escribe solo con `create_thread` / `post_message`, que guardan el nombre del autor
+  en ese momento (`sender_name`) para no depender de perfiles que otro lado no puede ver. Máximo 4000 caracteres. Sin adjuntos por ahora.
+- **Sin leer:** `thread_reads` + `thread_unread_counts()` (invoker). Hay una sola notificación sin leer por conversación para no inundar de correos.
+- **Comunicados** (`announcements`): los publica el personal con `publish_announcement` (a todas las empresas externas o a algunas).
+  Los ven responsables, técnicos y lectores; **firman el acuse** («Enterado») solo responsables y técnicos. `announcement_ack_rows` muestra
+  quién firmó y quién falta. Archivar los oculta a los externos; el personal conserva el historial.
+- **Notificaciones** (`notifications`): las crean únicamente funciones internas (`notify`, no expuesta al cliente); cada persona solo ve
+  y marca como leídas las suyas. Eventos: mensaje nuevo, comunicado, documento aprobado/rechazado, documento por vencer/vencido.
+- **Correo:** `/api/cron/send-notifications` envía **un correo por persona** con sus novedades pendientes (espera 1 minuto para agrupar,
+  omite lo ya leído en la app y respeta la preferencia «Recibir también por correo»; hasta 5 reintentos). El correo de invitación lo envía
+  `/api/send-invitation`: solo quien creó la invitación puede pedirlo, una sola vez; el destinatario y el contenido salen de la base de datos,
+  nunca del cliente, así que no sirve como relé de correo. Todo el contenido de usuario se escapa en el HTML.
+- **Pendiente:** push (Fase 5, junto con el *service worker* de modo sin conexión) y adjuntos en mensajes.

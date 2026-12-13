@@ -24,7 +24,7 @@ Las migraciones están en `supabase/migrations/` y se aplican en orden. Cada tab
 RLS habilitado y pruebas en `tests/`. Para aplicarlas a un proyecto Supabase: `supabase db push`.
 
 ## Estado
-Fases 0 y 1 completadas. Ver `docs/ROADMAP.md`.
+Fases 0, 1, 2 y 3 completadas. Ver `docs/ROADMAP.md`.
 
 ## Conectar con Supabase
 1. Crea un proyecto en Supabase y aplica las migraciones: `supabase link` y `supabase db push`.
@@ -32,3 +32,11 @@ Fases 0 y 1 completadas. Ver `docs/ROADMAP.md`.
 3. En Authentication → URL Configuration agrega la URL de la app como *Site URL* y `…/invitar/*` como redirección permitida.
 4. Recomendado: exigir contraseñas de 10+ caracteres y activar la protección contra contraseñas filtradas.
 Sin esas variables la app solo muestra una pantalla de estado.
+
+## Correo y tareas programadas
+- **Correo (Resend):** define `RESEND_API_KEY`, `MAIL_FROM` (dominio verificado en Resend) y `APP_URL` (https). Sin ellas la app
+  funciona igual: el enlace de invitación se muestra para copiarlo y las notificaciones quedan solo dentro de la app.
+- **Tareas programadas** (`vercel.json`): `/api/cron/document-alerts` (diaria) y `/api/cron/send-notifications` (cada 15 minutos).
+  Ambas exigen `CRON_SECRET` (mínimo 16 caracteres). **Las tareas que corren más de una vez al día requieren plan Pro de Vercel**;
+  en el plan Hobby cambia `*/15 * * * *` por una frecuencia diaria (`0 14 * * *`) o el despliegue será rechazado.
+- `SUPABASE_SERVICE_ROLE_KEY` solo va en variables de entorno del servidor (Vercel), nunca en el navegador ni con prefijo `VITE_`.

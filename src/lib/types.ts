@@ -123,3 +123,49 @@ export interface DocumentAlert {
   kind: 'd30' | 'd15' | 'd7' | 'expired'
   created_at: string
 }
+
+export interface Thread {
+  id: string
+  external_company_id: string
+  subject: string
+  audience: 'leads' | 'all'
+  created_by: string | null
+  closed_at: string | null
+  last_message_at: string
+}
+export interface ChatMessage {
+  id: string
+  sender_id: string | null
+  sender_name: string
+  sender_side: 'staff' | 'external'
+  body: string
+  created_at: string
+}
+export type Severity = 'info' | 'important' | 'safety'
+export interface Announcement {
+  id: string
+  title: string
+  body: string
+  severity: Severity
+  target: 'all' | 'companies'
+  requires_ack: boolean
+  ack_due_on: string | null
+  published_at: string
+  archived_at: string | null
+}
+export interface AckRow {
+  announcement_id: string
+  user_id: string
+  external_company_id: string
+  role: ExtRole
+  acknowledged_at: string | null
+}
+export interface AppNotification {
+  id: string
+  kind: 'message' | 'announcement' | 'document_review' | 'document_alert'
+  title: string
+  body: string
+  target: 'messages' | 'announcements' | 'documents'
+  read_at: string | null
+  created_at: string
+}

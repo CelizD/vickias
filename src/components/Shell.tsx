@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useAuth } from '../lib/auth'
 
-export function Shell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
+export function Shell({ title, subtitle, right, children }: { title: string; subtitle?: string; right?: ReactNode; children: ReactNode }) {
   const { session, signOut } = useAuth()
   return (
     <div className="shell">
@@ -11,6 +11,7 @@ export function Shell({ title, subtitle, children }: { title: string; subtitle?:
           {subtitle ? <span className="muted"> · {subtitle}</span> : null}
         </div>
         <div className="topbar-right">
+          {right}
           <span className="muted">{session?.user.email}</span>
           <button className="btn ghost" onClick={() => void signOut()}>
             Salir

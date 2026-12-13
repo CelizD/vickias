@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { createInvitation } from '../lib/api'
+import { createInvitation, sendInvitationEmail } from '../lib/api'
 import { buildInviteLink, buildInviteMailto, isValidEmail } from '../lib/invitations'
 import { ErrorNote } from './Shell'
 
@@ -21,6 +21,7 @@ export function InviteBox({ tenantId, tenantName, kind, companyId, roles, onCrea
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [emailed, setEmailed] = useState(false)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -34,6 +35,8 @@ export function InviteBox({ tenantId, tenantName, kind, companyId, roles, onCrea
       const token = await createInvitation({ tenantId, kind, role, email, companyId })
       setLink(buildInviteLink(window.location.origin, token))
       setSentTo(email.trim().toLowerCase())
+      setCopied(false)
+      setEmailed(await sendInvitationEmail(token))
       setEmail('')
       onCreated()
     } catch (err) {
@@ -62,7 +65,16 @@ export function InviteBox({ tenantId, tenantName, kind, companyId, roles, onCrea
       {link && (
         <div className="notice">
           <p>
-            Invitación para <strong>{sentTo}</strong>. Este enlace se muestra una sola vez y vence en 7 días:
+            {emailed ? (
+              <>
+                Enviamos la invitación por correo a <strong>{sentTo}</strong>.
+              </>
+            ) : (
+              <>
+                Invitación para <strong>{sentTo}</strong> (no se pudo enviar el correo automáticamente).
+              </>
+            )}{' '}
+            Este enlace se muestra una sola vez y vence en 7 días:
           </p>
           <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
           <div className="row">
@@ -74,9 +86,11 @@ export function InviteBox({ tenantId, tenantName, kind, companyId, roles, onCrea
             >
               {copied ? 'Copiado' : 'Copiar enlace'}
             </button>
-            <a className="btn ghost" href={buildInviteMailto(sentTo, link, tenantName)}>
-              Enviar por correo
-            </a>
+            {!emailed && (
+              <a className="btn ghost" href={buildInviteMailto(sentTo, link, tenantName)}>
+                Enviar desde mi correo
+              </a>
+            )}
           </div>
         </div>
       )}
