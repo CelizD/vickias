@@ -24,4 +24,11 @@ Las migraciones están en `supabase/migrations/` y se aplican en orden. Cada tab
 RLS habilitado y pruebas en `tests/`. Para aplicarlas a un proyecto Supabase: `supabase db push`.
 
 ## Estado
-Fase 0 (cimientos) completada. Ver `docs/ROADMAP.md`.
+Fases 0 y 1 completadas. Ver `docs/ROADMAP.md`.
+
+## Conectar con Supabase
+1. Crea un proyecto en Supabase y aplica las migraciones: `supabase link` y `supabase db push`.
+2. Copia la URL y la clave `anon` del proyecto a `.env` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`).
+3. En Authentication → URL Configuration agrega la URL de la app como *Site URL* y `…/invitar/*` como redirección permitida.
+4. Recomendado: exigir contraseñas de 10+ caracteres y activar la protección contra contraseñas filtradas.
+Sin esas variables la app solo muestra una pantalla de estado.

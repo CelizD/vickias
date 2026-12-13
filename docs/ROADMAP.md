@@ -1,7 +1,7 @@
 # Hoja de ruta
 
 - [x] **Fase 0 · Cimientos:** repo, esquema base con RLS (`profiles`, `tenants`, `tenant_members`, `audit_logs`), pruebas de aislamiento, CI, configuración de Vercel.
-- [ ] **Fase 1 · Cuentas y acceso:** registro de empresa, invitaciones, login, empresas y técnicos externos.
+- [x] **Fase 1 · Cuentas y acceso:** registro y login, alta de empresa, empresas externas y sus técnicos, invitaciones con token de un solo uso (7 días), panel de la empresa y portal del externo. Pendiente: envío automático del correo de invitación (hoy se copia el enlace o se abre el correo del usuario); llega con las notificaciones de la Fase 3.
 - [ ] **Fase 2 · Cumplimiento:** documentos con vencimiento, requisitos, revisión, cron de avisos.
 - [ ] **Fase 3 · Comunicación:** mensajes, comunicados con acuse, notificaciones.
 - [ ] **Fase 4 · Cobro:** Stripe (planes por externos activos), límites, prueba gratis, consola del operador.

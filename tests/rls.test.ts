@@ -1,55 +1,19 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { PGlite } from '@electric-sql/pglite'
+import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-
-const MIGRATIONS_DIR = join(__dirname, '..', 'supabase', 'migrations')
-
-// Emula lo mínimo del esquema `auth` de Supabase.
-const AUTH_STUB = `
-  CREATE ROLE anon NOLOGIN;
-  CREATE ROLE authenticated NOLOGIN;
-  CREATE SCHEMA auth;
-  CREATE TABLE auth.users (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    email text,
-    raw_user_meta_data jsonb DEFAULT '{}'::jsonb
-  );
-  CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-    SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
-  $$;
-  GRANT USAGE ON SCHEMA auth, public TO anon, authenticated;
-  GRANT EXECUTE ON FUNCTION auth.uid() TO anon, authenticated;
-`
+import { asSuperuser as superuser, asUser as actAs, createDb, createUser } from './helpers'
 
 let db: PGlite
 const ids = {} as Record<'ana' | 'beto' | 'carla' | 'dani', string>
 let tenantA: string
 let tenantB: string
 
-async function asUser(userId: string | null) {
-  await db.exec('RESET ROLE')
-  await db.query(`SELECT set_config('request.jwt.claim.sub', $1, false)`, [userId ?? ''])
-  await db.exec(userId ? 'SET ROLE authenticated' : 'SET ROLE anon')
-}
-
-async function asSuperuser() {
-  await db.exec('RESET ROLE')
-  await db.query(`SELECT set_config('request.jwt.claim.sub', '', false)`)
-}
+const asUser = (id: string | null) => actAs(db, id)
+const asSuperuser = () => superuser(db)
 
 beforeAll(async () => {
-  db = new PGlite()
-  await db.exec(AUTH_STUB)
-  for (const file of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()) {
-    await db.exec(readFileSync(join(MIGRATIONS_DIR, file), 'utf8'))
-  }
+  db = await createDb()
   for (const name of ['ana', 'beto', 'carla', 'dani'] as const) {
-    const r = await db.query<{ id: string }>(
-      `INSERT INTO auth.users (email, raw_user_meta_data) VALUES ($1, $2) RETURNING id`,
-      [`${name}@example.com`, JSON.stringify({ full_name: name })],
-    )
-    ids[name] = r.rows[0].id
+    ids[name] = await createUser(db, name)
   }
   await asUser(ids.ana)
   tenantA = (await db.query<{ id: string }>(`SELECT public.create_tenant('Empresa A', 'empresa-a') AS id`)).rows[0].id

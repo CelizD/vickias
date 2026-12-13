@@ -23,3 +23,12 @@
 - **Respaldo:** consulta periódica a la API de QSS por órdenes nuevas o cambiadas.
 - El coordinador elige en Communication qué órdenes de QSS ofrecer a un externo (sin cambios en QSS).
 - Pendiente de verificar: si API keys y webhooks de QSS están restringidos a un plan concreto.
+
+## Invitaciones (Fase 1)
+- Todas las escrituras de invitaciones pasan por funciones `SECURITY DEFINER` (`create_invitation`, `accept_invitation`,
+  `revoke_invitation`, `set_external_member_status`) que validan el rol de quien llama. No hay INSERT directo.
+- El token (≈244 bits aleatorios) se devuelve **una sola vez** y en base de datos solo se guarda su hash SHA-256;
+  la columna `token_hash` no es legible desde el cliente.
+- Una invitación se acepta únicamente con la cuenta cuyo correo coincide, es de un solo uso y vence a los 7 días.
+- Un responsable externo (`ext_admin`) solo puede invitar técnicos o lectores de su propia empresa externa.
+- Si una empresa externa se suspende o una persona se deshabilita, pierde el acceso de inmediato (lo evalúa RLS en cada consulta).

@@ -1,0 +1,72 @@
+export type TenantRole = 'admin' | 'coordinator' | 'viewer'
+export type ExtRole = 'ext_admin' | 'ext_technician' | 'ext_viewer'
+export type CompanyKind = 'supplier' | 'contractor' | 'technician' | 'mechanic'
+
+export const TENANT_ROLE_LABEL: Record<TenantRole, string> = {
+  admin: 'Administrador',
+  coordinator: 'Coordinador',
+  viewer: 'Solo lectura',
+}
+export const EXT_ROLE_LABEL: Record<ExtRole, string> = {
+  ext_admin: 'Responsable',
+  ext_technician: 'Técnico',
+  ext_viewer: 'Solo lectura',
+}
+export const KIND_LABEL: Record<CompanyKind, string> = {
+  supplier: 'Proveedor',
+  contractor: 'Contratista',
+  technician: 'Técnico independiente',
+  mechanic: 'Mecánico / taller',
+}
+
+export interface TenantMembership {
+  role: TenantRole
+  tenant: { id: string; name: string }
+}
+export interface ExternalMembership {
+  id: string
+  role: ExtRole
+  tenant: { id: string; name: string }
+  company: { id: string; name: string }
+}
+export interface UserContext {
+  tenants: TenantMembership[]
+  externals: ExternalMembership[]
+}
+
+export interface ExternalCompany {
+  id: string
+  name: string
+  kind: CompanyKind
+  tax_id: string
+  contact_name: string
+  contact_email: string
+  contact_phone: string
+  status: 'active' | 'suspended'
+}
+export interface ExternalPerson {
+  id: string
+  user_id: string
+  external_company_id: string
+  role: ExtRole
+  status: 'active' | 'disabled'
+  name: string
+  email: string
+}
+export interface InvitationRow {
+  id: string
+  kind: 'member' | 'external'
+  role: string
+  external_company_id: string | null
+  email: string
+  expires_at: string
+  accepted_at: string | null
+  revoked_at: string | null
+}
+export interface TeamPerson {
+  id: string
+  user_id: string
+  role: TenantRole
+  name: string
+  email: string
+}

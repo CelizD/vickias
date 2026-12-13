@@ -1,0 +1,109 @@
+import { useState } from 'react'
+import { InviteBox } from '../components/InviteBox'
+import { ErrorNote, Shell } from '../components/Shell'
+import { listExternalPeople, listInvitations, revokeInvitation, setExternalMemberStatus } from '../lib/api'
+import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
+import { useAsync } from '../lib/useAsync'
+
+/** Portal de la persona externa: sus empresas cliente y, si es responsable, su equipo. */
+export function PortalPage({ memberships }: { memberships: ExternalMembership[] }) {
+  const [index, setIndex] = useState(0)
+  const m = memberships[Math.min(index, memberships.length - 1)]
+  const isLead = m.role === 'ext_admin'
+
+  return (
+    <Shell title={m.company.name} subtitle={`Trabajas con ${m.tenant.name}`}>
+      {memberships.length > 1 && (
+        <label className="inline">
+          Cliente:{' '}
+          <select value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+            {memberships.map((x, i) => (
+              <option key={x.id} value={i}>
+                {x.tenant.name} · {x.company.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <div className="card">
+        <p>
+          Tu rol: <span className="badge">{EXT_ROLE_LABEL[m.role]}</span>
+        </p>
+        <p className="muted">
+          Aquí aparecerán los comunicados, documentos y trabajos que {m.tenant.name} te asigne. Esas secciones llegan en las
+          siguientes fases.
+        </p>
+      </div>
+      {isLead && <TeamSection key={m.id} membership={m} />}
+    </Shell>
+  )
+}
+
+function TeamSection({ membership: m }: { membership: ExternalMembership }) {
+  const people = useAsync(() => listExternalPeople(m.tenant.id), [m.tenant.id])
+  const invites = useAsync(() => listInvitations(m.tenant.id), [m.tenant.id])
+  const [error, setError] = useState<string | null>(null)
+  const team = (people.data ?? []).filter((p) => p.external_company_id === m.company.id)
+  const pending = (invites.data ?? []).filter((i) => i.external_company_id === m.company.id)
+  const reload = () => {
+    people.reload()
+    invites.reload()
+  }
+  const act = (fn: () => Promise<void>) =>
+    fn()
+      .then(() => {
+        setError(null)
+        reload()
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Error'))
+
+  return (
+    <section>
+      <h2>Mi equipo</h2>
+      <ErrorNote message={error ?? people.error} />
+      <ul className="list">
+        {team.map((p) => (
+          <li key={p.id}>
+            <span>
+              <strong>{p.name}</strong> <span className="muted">{p.email}</span>
+            </span>
+            <span>
+              <span className="badge">{EXT_ROLE_LABEL[p.role]}</span>{' '}
+              {p.status === 'disabled' && <span className="badge warn">Deshabilitado</span>}{' '}
+              {p.role !== 'ext_admin' && (
+                <button
+                  className="btn ghost"
+                  onClick={() => void act(() => setExternalMemberStatus(p.id, p.status === 'active' ? 'disabled' : 'active'))}
+                >
+                  {p.status === 'active' ? 'Deshabilitar' : 'Reactivar'}
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+        {pending.map((i) => (
+          <li key={i.id}>
+            <span>
+              {i.email} <span className="muted">· invitación pendiente</span>
+            </span>
+            <button className="btn ghost" onClick={() => void act(() => revokeInvitation(i.id))}>
+              Revocar
+            </button>
+          </li>
+        ))}
+      </ul>
+      <h3>Invitar a un técnico</h3>
+      <InviteBox
+        tenantId={m.tenant.id}
+        tenantName={m.tenant.name}
+        kind="external"
+        companyId={m.company.id}
+        roles={[
+          { value: 'ext_technician', label: EXT_ROLE_LABEL.ext_technician },
+          { value: 'ext_viewer', label: EXT_ROLE_LABEL.ext_viewer },
+        ]}
+        onCreated={reload}
+      />
+    </section>
+  )
+}
