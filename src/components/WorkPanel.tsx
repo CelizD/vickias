@@ -67,7 +67,7 @@ export function WorkPanel({ tenantId, role, companies, myMemberId }: Props) {
       {!list.loading && items.length === 0 && <p className="muted">Aún no hay trabajos.</p>}
       <ul className="list">
         {items.map((w) => (
-          <li key={w.id}>
+          <li key={w.id} className={`work-item st-${w.status}`}>
             <span>
               <button className="btn link" onClick={() => setOpenId(w.id)}>
                 <strong>{w.title}</strong>
@@ -176,11 +176,13 @@ function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onB
   return (
     <section>
       <button className="btn ghost" onClick={onBack}>← Volver</button>
+      <div className="card work-head">
       <h2>{w.title} <span className={`badge ${TONE[w.status]}`}>{WORK_STATUS_LABEL[w.status]}</span></h2>
       <p className="muted">{w.company_name}{w.location ? ` · ${w.location}` : ''}{w.external_ref ? ` · ${w.external_ref}` : ''}{w.due_on ? ` · límite ${w.due_on}` : ''}</p>
       {w.description && <p>{w.description}</p>}
-      {w.checklist.length > 0 && <ul>{w.checklist.map((c, i) => <li key={i}>{c}</li>)}</ul>}
-      <p>Asignado a: <strong>{w.assignee_name ?? 'nadie todavía'}</strong> · Entrada: {fmt(w.check_in_at)} · Salida: {fmt(w.check_out_at)}</p>
+      {w.checklist.length > 0 && <ul className="checklist">{w.checklist.map((c, i) => <li key={i}>{c}</li>)}</ul>}
+      <p className="facts">Asignado a: <strong>{w.assignee_name ?? 'nadie todavía'}</strong> · Entrada: {fmt(w.check_in_at)} · Salida: {fmt(w.check_out_at)}</p>
+      </div>
       <ErrorNote message={error ?? (queue.online ? detail.error : null)} />
       {notice && <p className="banner warn" role="status">{notice}</p>}
       <SyncStatus queue={queue} />

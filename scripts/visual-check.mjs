@@ -53,6 +53,20 @@ const fixtures = {
   list_incidents: [{ id: 'n1', title: LONG, kind: 'injury', severity: 'high', status: 'open', location: 'Planta norte', occurred_at: iso(-1), company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', reporter: 'Ana Pérez', created_at: iso(-1) }],
   rating_summary: [{ company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', ratings: 4, quality: 4.5, punctuality: 4, safety: 5, overall: 4.5 }],
   compliance_summary: [{ company_id: 'c1', total: 6, ok: 3, expiring: 1, expired: 1, missing: 1, pending: 0, rejected: 0, compliant: false }],
+  work_requests: [
+    { id: 'w1', external_company_id: 'c1', title: 'Mantenimiento de compresor 3', description: 'Revisar fugas y cambiar filtros.', location: 'Planta norte', priority: 'urgent', due_on: day(3), checklist: ['Bloquear energía', 'Cambiar filtros', 'Prueba de presión'], requires_evidence: true, external_ref: 'OT-1042', status: 'in_progress', assigned_member_id: null, check_in_at: iso(-0.2), check_out_at: null, permit_kinds: [], created_at: iso(-2), external_companies: { name: 'Servicios Industriales del Norte S.A. de C.V.' } },
+    { id: 'w2', external_company_id: 'c1', title: 'Limpieza de ductos', description: '', location: '', priority: 'normal', due_on: null, checklist: [], requires_evidence: false, external_ref: null, status: 'completed', assigned_member_id: null, check_in_at: null, check_out_at: null, permit_kinds: [], created_at: iso(-9), external_companies: { name: 'Acme' } },
+    { id: 'w3', external_company_id: 'c1', title: 'Revisión eléctrica', description: '', location: '', priority: 'normal', due_on: null, checklist: [], requires_evidence: false, external_ref: null, status: 'rework', assigned_member_id: null, check_in_at: null, check_out_at: null, permit_kinds: [], created_at: iso(-5), external_companies: { name: 'Acme' } },
+  ],
+  threads: [
+    { id: 'h1', external_company_id: 'c1', subject: 'Acceso a planta para el martes', audience: 'leads', created_by: 'u2', closed_at: null, last_message_at: iso(-0.1) },
+    { id: 'h2', external_company_id: 'c1', subject: 'Facturas de noviembre', audience: 'all', created_by: 'u1', closed_at: iso(-3), last_message_at: iso(-4) },
+  ],
+  messages: [
+    { id: 'g1', sender_id: 'u2', sender_name: 'Ana Pérez', sender_side: 'external', body: 'Buen día, ¿podemos entrar el martes a las 7:00?', created_at: iso(-0.3) },
+    { id: 'g2', sender_id: 'u1', sender_name: 'Demo', sender_side: 'staff', body: 'Sí, avisa a vigilancia con los nombres del equipo.', created_at: iso(-0.2) },
+    { id: 'g3', sender_id: 'u3', sender_name: 'Luis Gómez', sender_side: 'staff', body: 'Recuerda traer tus constancias vigentes.', created_at: iso(-0.1) },
+  ],
   my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
   tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],
@@ -146,6 +160,15 @@ for (const vp of VIEWPORTS) {
       const slug = label.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-')
       await page.screenshot({ path: join(OUT, `${vp.name}-panel-${slug}.png`), fullPage: true })
       report(`${vp.name} panel/${label}`, await page.evaluate(overflowProbe))
+    }
+    // Detalle de un trabajo y de una conversación
+    for (const [tab, link, name] of [['Trabajos', 'Mantenimiento de compresor 3', 'trabajo-detalle'], ['Mensajes', 'Acceso a planta para el martes', 'mensajes-detalle']]) {
+      await page.click(`nav.tabs > button:text-is("${tab}")`)
+      await page.waitForTimeout(250)
+      await page.click(`button:has-text("${link}")`)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: join(OUT, `${vp.name}-${name}.png`), fullPage: true })
+      report(`${vp.name} ${name}`, await page.evaluate(overflowProbe))
     }
     // Perfil abierto y campana de avisos
     await page.click('button:text-is("Mi perfil")')

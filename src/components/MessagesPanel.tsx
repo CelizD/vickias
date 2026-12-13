@@ -72,7 +72,7 @@ export function MessagesPanel({ tenantId, companies, mode, canWrite, canChooseAu
         {(threads.data ?? []).map((t) => {
           const n = unread.data?.get(t.id) ?? 0
           return (
-            <li key={t.id}>
+            <li key={t.id} className={`thread-item${n > 0 ? ' has-unread' : ''}`}>
               <button className="btn link" onClick={() => setOpenId(t.id)}>
                 <strong>{t.subject}</strong>
                 {n > 0 && <span className="unread-dot">{n}</span>}
@@ -213,7 +213,7 @@ function ThreadView(props: {
       <ErrorNote message={msgs.error} />
       <div className="chat">
         {(msgs.data ?? []).map((m) => (
-          <div key={m.id} className={`bubble ${m.sender_id === me ? 'mine' : ''}`}>
+          <div key={m.id} className={`bubble ${m.sender_id === me ? 'mine' : ''} side-${m.sender_side}`}>
             <div className="who">
               {m.sender_name} · {m.sender_side === 'staff' ? 'Empresa' : 'Externo'} ·{' '}
               {new Date(m.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}
@@ -226,7 +226,7 @@ function ThreadView(props: {
       {props.thread.closed_at ? (
         <p className="muted">Esta conversación está cerrada.</p>
       ) : props.canWrite ? (
-        <form className="form" onSubmit={send}>
+        <form className="form composer" onSubmit={send}>
           <textarea value={text} onChange={(e) => setText(e.target.value)} required maxLength={4000} rows={3} placeholder="Escribe tu respuesta…" />
           <ErrorNote message={error} />
           <button className="btn" disabled={busy || text.trim().length === 0}>
