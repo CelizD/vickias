@@ -1477,3 +1477,47 @@ export async function removeAvailability(id: string): Promise<void> {
   const { error } = await db().rpc('remove_availability_block', { p_block: id })
   fail(error)
 }
+
+// ---------------------------------------------------------------------------
+// Soporte (puente con QSS: un solo soporte para QSS y QSS Communication)
+// ---------------------------------------------------------------------------
+export const SUPPORT_MODULES: Array<[string, string]> = [
+  ['otro', 'Otro'], ['usuarios', 'Usuarios y accesos'], ['seguridad', 'Seguridad'], ['reportes', 'Reportes'],
+  ['ordenes', 'Trabajos y órdenes'], ['compras', 'Compras y facturas'], ['notificaciones', 'Notificaciones'], ['configuracion', 'Configuración'],
+]
+export interface SupportReply { author: 'staff' | 'you'; body: string; at: string }
+export interface SupportRequest {
+  id: string; subject: string; module: string; description: string; state: 'queued' | 'sent'
+  qss_folio: string | null; qss_status: string; replies: SupportReply[]; created_at: string
+}
+export const SUPPORT_STATUS_LABEL: Record<string, string> = {
+  new: 'Nuevo', received: 'Recibido', in_review: 'En revisión', in_progress: 'En atención', waiting_customer: 'Esperando tu respuesta',
+  escalated: 'Escalado', resolved: 'Resuelto', closed: 'Cerrado',
+}
+export async function listSupportRequests(tenantId: string): Promise<SupportRequest[]> {
+  const { data, error } = await db().rpc('list_support_requests', { p_tenant: tenantId })
+  fail(error)
+  return (data ?? []) as SupportRequest[]
+}
+async function supportCall(action: 'send' | 'sync', body: unknown): Promise<{ ok: boolean; message?: string }> {
+  try {
+    const { data } = await db().auth.getSession()
+    const jwt = data.session?.access_token
+    if (!jwt) return { ok: false, message: 'Tu sesión expiró. Vuelve a entrar.' }
+    const res = await fetch(`/api/support/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` }, body: JSON.stringify(body) })
+    if (res.ok) return { ok: true }
+    return { ok: false, message: ((await res.json().catch(() => ({}))) as { error?: string }).error }
+  } catch {
+    return { ok: false, message: 'Sin conexión. Tu reporte quedó guardado.' }
+  }
+}
+/** Guarda el reporte y lo envía a QSS. Si el envío falla, queda guardado y se puede reintentar. */
+export async function createSupportRequest(i: { tenantId: string; subject: string; module: string; description: string }): Promise<{ id: string; sent: boolean; message?: string }> {
+  const { data, error } = await db().rpc('create_support_request', { p_tenant: i.tenantId, p_subject: i.subject, p_module: i.module, p_description: i.description })
+  fail(error)
+  const id = data as string
+  const r = await supportCall('send', { id })
+  return { id, sent: r.ok, message: r.message }
+}
+export const resendSupportRequest = (id: string) => supportCall('send', { id })
+export const syncSupportRequests = () => supportCall('sync', {})

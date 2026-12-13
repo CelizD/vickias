@@ -12,6 +12,13 @@ Lo que el código ya verifica solo (1000 pruebas, `npm audit` en 0, barrido entr
 - [ ] Variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (públicas); `SUPABASE_SERVICE_ROLE_KEY`, `INTEGRATION_ENCRYPTION_KEY` (64 hex, sin comillas ni espacios), `CRON_SECRET`, `APP_URL`, Stripe y Resend (solo aquí, nunca en el chat ni en `VITE_`).
 - [ ] `node scripts/smoke.mjs https://TU-DOMINIO <CRON_SECRET>` sin fallas; `/api/health` con todo en verde.
 
+## 2b. Soporte unificado con QSS (puente)
+- [ ] Unir en QSS la rama `claude/communication-support-bridge` y ejecutar su migración `1731700000042_communication_support_bridge.sql`.
+- [ ] En QSS (backend) y en Communication (Vercel) la **misma** variable `COMMUNICATION_BRIDGE_SECRET`: mínimo 32 caracteres aleatorios, solo en esos formularios, nunca en el chat.
+- [ ] En Communication: `QSS_SUPPORT_URL` = dirección https de la API de QSS (sin barra final).
+- [ ] Ejecutar la migración 23 de Communication.
+- [ ] Prueba: pedir soporte desde Communication → aparece en la bandeja de QSS Staff con origen «communication»; responder desde Staff → la respuesta aparece en la pestaña «Soporte».
+
 ## 3. Pruebas manuales con servicios reales
 | Prueba | Resultado esperado |
 |---|---|

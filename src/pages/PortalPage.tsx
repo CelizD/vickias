@@ -8,6 +8,7 @@ import { PortalDocuments } from '../components/PortalDocuments'
 import { PortalSafety } from '../components/PortalSafety'
 import { RatingsPanel } from '../components/RatingsPanel'
 import { ScheduleTab } from '../components/SchedulePanel'
+import { SupportPanel } from '../components/SupportPanel'
 import { IncidentsPanel } from '../components/IncidentsPanel'
 import { ContractsPanel } from '../components/ContractsPanel'
 import { BillingDocsPanel } from '../components/BillingDocsPanel'
@@ -18,7 +19,7 @@ import { listExternalPeople, listInvitations, revokeInvitation, setExternalMembe
 import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'comunicados' | 'trabajos' | 'turnos' | 'mensajes' | 'documentos' | 'seguridad' | 'incidentes' | 'contratos' | 'facturas' | 'evaluaciones' | 'equipo'
+type Tab = 'comunicados' | 'trabajos' | 'turnos' | 'mensajes' | 'documentos' | 'seguridad' | 'incidentes' | 'contratos' | 'facturas' | 'evaluaciones' | 'equipo' | 'soporte'
 const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos', work: 'trabajos' }
 
 /** Portal de la persona externa: comunicados, mensajes, documentos y, si es responsable, su equipo. */
@@ -40,6 +41,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
     ['seguridad', 'Seguridad'],
     ['incidentes', 'Incidentes'],
     ...(isLead ? ([['contratos', 'Contratos'], ['facturas', 'Cotizaciones y facturas'], ['evaluaciones', 'Evaluaciones'], ['equipo', 'Mi equipo']] as Array<[Tab, string]>) : []),
+    ['soporte', 'Soporte'],
   ]
 
   return (
@@ -74,6 +76,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {tab === 'comunicados' && (
         <AnnouncementsPanel key={`a-${m.id}`} tenantId={m.tenant.id} mode="external" canPublish={false} canAck={canWrite} companies={[m.company]} />
       )}
+      {tab === 'soporte' && <SupportPanel key={`s-${m.id}`} tenantId={m.tenant.id} />}
       {tab === 'trabajos' && <WorkPanel key={`w-${m.id}`} tenantId={m.tenant.id} role={m.role} companies={[m.company]} myMemberId={m.id} />}
       {tab === 'turnos' && (
         <ScheduleTab key={`h-${m.id}`} tenantId={m.tenant.id} mode={isLead ? 'lead' : m.role === 'ext_technician' ? 'self' : 'viewer'} companyId={m.company.id} companies={[m.company]} selfMemberId={m.id} />

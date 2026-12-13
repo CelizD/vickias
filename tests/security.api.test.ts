@@ -17,7 +17,7 @@ describe('seguridad de las rutas /api', () => {
   it('hay rutas que revisar (no se vació la carpeta)', () => {
     expect(handlers.map(rel).sort()).toEqual([
       'api/billing/checkout.ts', 'api/billing/portal.ts', 'api/cron/[task].ts', 'api/health.ts',
-      'api/qss/connect.ts', 'api/qss/sync.ts', 'api/qss/webhook.ts', 'api/send-invitation.ts', 'api/stripe-webhook.ts',
+      'api/qss/connect.ts', 'api/qss/sync.ts', 'api/qss/webhook.ts', 'api/send-invitation.ts', 'api/stripe-webhook.ts', 'api/support/[action].ts',
     ])
   })
 
@@ -36,6 +36,7 @@ describe('seguridad de las rutas /api', () => {
     for (const f of ['api/qss/connect.ts', 'api/qss/sync.ts']) expect(src(join(ROOT, f)), f).toContain('requireTenantAdmin(')
     for (const f of ['api/billing/checkout.ts', 'api/billing/portal.ts']) expect(src(join(ROOT, f)), f).toMatch(/req\.headers\.authorization/)
     expect(src(join(ROOT, 'api/send-invitation.ts'))).toContain('req.headers.authorization')
+    expect(src(join(ROOT, 'api/support/[action].ts'))).toContain('req.headers.authorization')
   })
 
   it('los webhooks verifican firma antes de actuar y el cron valida su secreto', () => {

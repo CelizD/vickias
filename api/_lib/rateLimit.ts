@@ -39,4 +39,5 @@ export const LIMITS = {
   connect: { name: 'qss-connect', limit: 10, windowSeconds: 600 },
   billing: { name: 'billing', limit: 20, windowSeconds: 600 },
   sync: { name: 'qss-sync', limit: 12, windowSeconds: 600 },
+  support: { name: 'support', limit: 60, windowSeconds: 600 },
 } satisfies Record<string, LimitRule>

@@ -70,3 +70,11 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] F16.07 Identidad: se decidió mantener «QSS Communication» por ahora.
 - [x] F16.08 Preparado (no ejecutable desde el entorno): `docs/PRODUCCION.md` con la lista de pruebas con servicios reales y `scripts/smoke.mjs`.
 - [x] F16.09 Cierre: informe en `docs/PRODUCCION.md`. Pendiente del dueño: ejecutar esa lista.
+
+## Fase 17: Soporte unificado (puente provisional hacia QSS Staff)
+
+- [x] Migración 23: reportes de soporte (`support_requests`), solo visibles para quien los hizo; máximo 10 al día; incluidos en la exportación personal y retenidos 2 años.
+- [x] Pestaña «Soporte» (panel y portal): formulario, folio, estado y respuestas del staff. Si el envío falla, el reporte queda guardado y se puede reintentar.
+- [x] `/api/support/send` y `/api/support/sync`: con sesión, límite de frecuencia, firma HMAC hacia QSS, sin seguir redirecciones, solo https.
+- [x] Lado QSS (rama `claude/communication-support-bridge` del repositorio de QSS): ruta firmada `/api/public/communication/*`, empresa central «QSS Communication», usuario puente sin acceso, origen `communication` y consulta de respuestas públicas (nunca notas internas).
+- Pendiente: unir la rama de QSS, configurar los dos secretos (ver `docs/PRODUCCION.md`) y, más adelante, mover el destino al Service Desk de OPSENTIS (basta cambiar `QSS_SUPPORT_URL`).
