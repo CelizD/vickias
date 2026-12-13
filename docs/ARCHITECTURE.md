@@ -102,3 +102,11 @@
 - **Horas:** el cliente manda `client_at`, pero el servidor lo acota (no futuro, máx. 7 días atrás, nunca antes de la asignación ni del check-in). `created_at` siempre es del servidor. La condición de Apto se revalida al sincronizar: un check-in offline puede rechazarse después.
 - **Service worker** (`public/sw.js`): nunca intercepta `/api`, otros orígenes ni no-GET; navegación red primero con copia de `/index.html`; `/assets/*` cache-first. Los datos privados no se guardan en la caché del SW (solo un caché local que se borra al cerrar sesión).
 - **Push:** `push_subscriptions` solo acepta endpoints de servicios push conocidos; `notify()` marca `push_state='pending'` solo si hay suscripción; `/api/cron/send-push` reclama, envía con VAPID y descarta suscripciones 404/410. El mensaje solo lleva título y un enlace `/?open=<destino>`, sin contenido.
+
+## Seguridad e inducciones (Fase 8)
+
+- **Cursos:** `safety_courses` + `safety_questions` + `safety_completions`. Las respuestas correctas nunca salen: las preguntas se leen con `course_questions_to_take` (sin la correcta) y el examen lo califica `submit_course_attempt` en el servidor (máx. 6 intentos por día; devuelve solo calificación). Cada intento queda registrado.
+- **Apto:** `member_is_apt` ahora exige además los cursos obligatorios y activos vigentes (`member_course_gaps`). Se revalida al asignar y al registrar la entrada. El lector externo no necesita cursos.
+- **Permisos de trabajo:** `work_requests.permit_kinds` define qué se exige. El técnico pide (`request_work_permit`), el personal aprueba con vigencia de 1 a 168 h o rechaza con motivo; `work_check_in` exige un permiso aprobado y vigente por cada tipo; `work_check_out` cierra los permisos.
+- **Pase de acceso:** `access_passes` guarda un código de 16 hex por persona (se puede rotar). `verify_access_pass` solo lo usa personal de la empresa; consultar es para cualquier miembro, registrar entrada/salida solo admin/coordinador. Rechaza tras 10 códigos inválidos en 10 minutos. Un código válido de otra empresa responde igual que uno inexistente.
+- **Retención:** accesos 1 año; intentos inválidos 30 días. Los cursos completados y la bitácora de auditoría se conservan.

@@ -15,7 +15,7 @@ const api = vi.hoisted(() => {
   const workRow = (o: Record<string, unknown> = {}) => ({
     id: 'w1', external_company_id: 'c1', company_name: 'Acme', title: 'Cambiar sello', description: 'Bomba 3', location: 'Planta 2', priority: 'normal', due_on: null,
     checklist: ['Apagar equipo'], requires_evidence: true, external_ref: null, status: 'open', assigned_member_id: null, assignee_name: null, check_in_at: null, check_out_at: null,
-    created_at: '2026-12-13T10:00:00Z', ...o,
+    permit_kinds: [], created_at: '2026-12-13T10:00:00Z', ...o,
   })
   const overview = (o: Record<string, unknown> = {}) => ({
     plan_code: 'trial', plan_name: 'Prueba', status: 'trialing', access: 'full', trial_ends_at: new Date(Date.now() + 10 * 86400000).toISOString(),
@@ -56,6 +56,11 @@ const api = vi.hoisted(() => {
     createCompany: vi.fn(noop),
     setCompanyStatus: vi.fn(noop),
     workRow,
+    listWorkPermits: vi.fn(() => Promise.resolve([])),
+    setWorkPermitKinds: vi.fn(noop),
+    requestWorkPermit: vi.fn(noop),
+    reviewWorkPermit: vi.fn(noop),
+    closeWorkPermit: vi.fn(noop),
     exportMyData: vi.fn(() => Promise.resolve({ profile: { email: 'yo@example.com' } })),
     listWorkRequests: vi.fn(() => Promise.resolve([api.workRow()])),
     workDetail: vi.fn((): Promise<Record<string, any>> => Promise.resolve({ events: [{ id: 'e1', kind: 'created', lat: null, lng: null, note: '', created_at: '2026-12-13T10:00:00Z' }], evidence: [], reports: [] })),

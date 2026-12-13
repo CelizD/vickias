@@ -5,6 +5,7 @@ import { buildStoragePath, validateFile } from '../lib/documents'
 import { applyPending, type QueueItem } from '../lib/offlineQueue'
 import { performAction, useWorkQueue } from '../lib/workActions'
 import { ErrorNote } from './Shell'
+import { WorkPermits } from './WorkPermits'
 import {
   assignWork, cancelWork, createWorkRequest, currentPosition, evidenceUrl, listWorkRequests, reviewWork,
   workAssignees, workDetail,
@@ -193,6 +194,8 @@ function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onB
       {canRun && w.status === 'in_progress' && !w.check_out_at && (
         <button className="btn" disabled={busy} onClick={() => act(async () => record('check_out', { pos: await currentPosition() }))}>Registrar salida</button>
       )}
+      <WorkPermits work={w} canManage={role === 'staff_manage'} canRequest={canRun} onChanged={onChanged} />
+
       {canRun && (w.status === 'in_progress' || w.status === 'rework') && (
         <EvidenceUpload tenantId={tenantId} work={w} onAdd={(e) => act(() => record('evidence', { evidence: e }))} />
       )}

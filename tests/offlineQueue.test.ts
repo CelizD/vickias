@@ -6,7 +6,7 @@ import type { WorkRequest } from '../src/lib/types'
 const base = { userId: 'u1', workId: 'w1', tenantId: 't', companyId: 'c', at: '2026-12-13T10:00:00.000Z', pos: null }
 const work = (o: Partial<WorkRequest> = {}): WorkRequest => ({
   id: 'w1', external_company_id: 'c', company_name: 'Acme', title: 'x', description: '', location: '', priority: 'normal', due_on: null, checklist: [], requires_evidence: true,
-  external_ref: null, status: 'assigned', assigned_member_id: 'm', assignee_name: 'Yo', check_in_at: null, check_out_at: null, created_at: '', ...o,
+  external_ref: null, status: 'assigned', assigned_member_id: 'm', assignee_name: 'Yo', check_in_at: null, check_out_at: null, permit_kinds: [], created_at: '', ...o,
 })
 
 for (const [name, mk] of [['memoria', memoryStore], ['IndexedDB', () => idbStore(`test-${Math.random()}`)]] as Array<[string, () => QueueStore]>) {

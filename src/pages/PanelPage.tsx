@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { consumeOpenParam } from '../lib/pwa'
+import { consumeOpenParam, consumeVerifyParam } from '../lib/pwa'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { BillingPanel, PlanBanner } from '../components/BillingPanel'
 import { DocumentsPanel } from '../components/DocumentsPanel'
@@ -8,17 +8,19 @@ import { MessagesPanel } from '../components/MessagesPanel'
 import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
 import { Shell } from '../components/Shell'
 import { QssPanel } from '../components/QssPanel'
+import { SafetyPanel } from '../components/SafetyPanel'
 import { WorkPanel } from '../components/WorkPanel'
 import { TeamPanel } from '../components/TeamPanel'
 import { listCompanies } from '../lib/api'
 import type { TenantMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'externos' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'plan' | 'qss'
+type Tab = 'externos' | 'seguridad' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'plan' | 'qss'
 const TABS: Array<[Tab, string]> = [
   ['externos', 'Externos'],
   ['trabajos', 'Trabajos'],
   ['documentos', 'Documentos'],
+  ['seguridad', 'Seguridad'],
   ['mensajes', 'Mensajes'],
   ['comunicados', 'Comunicados'],
   ['equipo', 'Equipo'],
@@ -30,7 +32,9 @@ const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcement
 /** Panel de la empresa cliente. */
 export function PanelPage({ memberships }: { memberships: TenantMembership[] }) {
   const [index, setIndex] = useState(0)
+  const [verifyCode] = useState(() => consumeVerifyParam())
   const [tab, setTab] = useState<Tab>(() => {
+    if (verifyCode) return 'seguridad'
     const t = consumeOpenParam(['messages', 'announcements', 'documents', 'work'] as const)
     return t ? FROM_TARGET[t] : 'externos'
   })
@@ -63,6 +67,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       </nav>
       {tab === 'externos' && <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'trabajos' && <WorkPanel key={current.tenant.id} tenantId={current.tenant.id} role={canManage ? 'staff_manage' : 'staff_view'} companies={list} />}
+      {tab === 'seguridad' && <SafetyPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} initialCode={verifyCode} />}
       {tab === 'documentos' && <DocumentsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'mensajes' && (
         <MessagesPanel

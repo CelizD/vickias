@@ -75,14 +75,22 @@ describe('retención', () => {
       [tA, ana],
     )
     await db.query(`INSERT INTO public.rate_limits (key, window_start, hits) VALUES ('old', now() - interval '3 days', 1)`)
+    await db.query(
+      `INSERT INTO public.access_events (tenant_id, user_id, kind, created_at) VALUES
+        ($1, $2, 'entry', now() - interval '400 days'), ($1, $2, 'entry', now() - interval '2 days'),
+        ($1, NULL, 'invalid', now() - interval '40 days'), ($1, NULL, 'invalid', now() - interval '1 day')`,
+      [tA, ana],
+    )
     const audit = (await q(`SELECT count(*)::int AS n FROM public.audit_logs`))[0].n
     const r = (await svc<{ r: Record<string, number> }>(`SELECT public.retention_cleanup() AS r`))[0].r
     expect(r.notifications).toBe(2)
     expect(r.invitations).toBe(1)
+    expect(r.access_events).toBe(2)
     expect(r.rate_limits).toBeGreaterThanOrEqual(1)
     await superuser(db)
     expect((await q(`SELECT title FROM public.notifications`)).map((x: any) => x.title)).toEqual(['reciente'])
     expect((await q(`SELECT email FROM public.invitations ORDER BY email`)).map((x: any) => x.email)).toEqual(['b@x.com', 'c@x.com'])
+    expect((await q(`SELECT kind FROM public.access_events ORDER BY created_at`)).map((x: any) => x.kind)).toEqual(['entry', 'invalid'])
     expect((await q(`SELECT count(*)::int AS n FROM public.audit_logs`))[0].n).toBe(audit)
   })
   it('solo el servidor puede ejecutarla', async () => {

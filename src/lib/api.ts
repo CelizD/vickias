@@ -3,6 +3,15 @@ import { buildStoragePath, validateFile } from './documents'
 import { isNetworkError } from './offlineQueue'
 import { supabase } from './supabase'
 import type {
+  AccessCheck,
+  AccessEvent,
+  CourseQuestionInput,
+  MyCourse,
+  PendingPermit,
+  PermitKind,
+  SafetyCourse,
+  SafetyOverviewRow,
+  WorkPermit,
   AckRow,
   BillingOverview,
   OperatorPlan,
@@ -530,7 +539,7 @@ const EVIDENCE_BUCKET = 'evidence'
 async function fetchWorkRequests(tenantId: string): Promise<WorkRequest[]> {
   const { data, error } = await db()
     .from('work_requests')
-    .select('id, external_company_id, title, description, location, priority, due_on, checklist, requires_evidence, external_ref, status, assigned_member_id, check_in_at, check_out_at, created_at, external_companies(name)')
+    .select('id, external_company_id, title, description, location, priority, due_on, checklist, requires_evidence, external_ref, status, assigned_member_id, check_in_at, check_out_at, permit_kinds, created_at, external_companies(name)')
     .eq('tenant_id', tenantId)
     .order('created_at', { ascending: false })
   fail(error)
@@ -747,4 +756,133 @@ export async function exportMyData(): Promise<Record<string, unknown>> {
   const { data, error } = await db().rpc('export_my_data')
   fail(error)
   return data as Record<string, unknown>
+}
+
+// ---------------------------------------------------------------------------
+// Seguridad e inducciones
+// ---------------------------------------------------------------------------
+export async function listSafetyCourses(tenantId: string): Promise<SafetyCourse[]> {
+  const { data, error } = await db()
+    .from('safety_courses')
+    .select('id, title, description, material, validity_months, pass_score, required, active')
+    .eq('tenant_id', tenantId)
+    .order('required', { ascending: false })
+    .order('title')
+  fail(error)
+  return data as SafetyCourse[]
+}
+
+export async function listCourseMaterial(courseId: string): Promise<string> {
+  const { data, error } = await db().from('safety_courses').select('material').eq('id', courseId).maybeSingle()
+  fail(error)
+  return (data as { material: string } | null)?.material ?? ''
+}
+
+export async function courseQuestionsStaff(courseId: string): Promise<CourseQuestionInput[]> {
+  const { data, error } = await db().rpc('course_questions_staff', { p_course: courseId })
+  fail(error)
+  return (data as Array<{ question: string; options: string[]; correct_index: number }>).map((r) => ({ question: r.question, options: r.options, correct: r.correct_index }))
+}
+
+export async function saveSafetyCourse(tenantId: string, id: string | null, c: Omit<SafetyCourse, 'id'>, questions: CourseQuestionInput[]): Promise<string> {
+  const { data, error } = await db().rpc('save_safety_course', {
+    p_tenant: tenantId, p_id: id, p_title: c.title, p_description: c.description, p_material: c.material,
+    p_validity_months: c.validity_months, p_pass_score: c.pass_score, p_required: c.required, p_active: c.active, p_questions: questions,
+  })
+  fail(error)
+  return data as string
+}
+
+export async function recordCourseCompletion(courseId: string, memberId: string, date: string, note: string): Promise<void> {
+  const { error } = await db().rpc('record_course_completion', { p_course: courseId, p_member: memberId, p_date: date || null, p_note: note })
+  fail(error)
+}
+
+export async function safetyOverview(tenantId: string): Promise<SafetyOverviewRow[]> {
+  const { data, error } = await db().rpc('safety_overview', { p_tenant: tenantId })
+  fail(error)
+  return data as SafetyOverviewRow[]
+}
+
+export async function mySafetyStatus(tenantId: string): Promise<MyCourse[]> {
+  const { data, error } = await db().rpc('my_safety_status', { p_tenant: tenantId })
+  fail(error)
+  return data as MyCourse[]
+}
+
+export async function courseQuestionsToTake(courseId: string): Promise<Array<{ pos: number; question: string; options: string[] }>> {
+  const { data, error } = await db().rpc('course_questions_to_take', { p_course: courseId })
+  fail(error)
+  return data as Array<{ pos: number; question: string; options: string[] }>
+}
+
+export async function submitCourseAttempt(courseId: string, answers: number[]): Promise<{ passed: boolean; score: number | null; expires_at: string | null }> {
+  const { data, error } = await db().rpc('submit_course_attempt', { p_course: courseId, p_answers: answers })
+  fail(error)
+  return data as { passed: boolean; score: number | null; expires_at: string | null }
+}
+
+export async function setWorkPermitKinds(workId: string, kinds: PermitKind[]): Promise<void> {
+  const { error } = await db().rpc('set_work_permit_kinds', { p_request: workId, p_kinds: kinds })
+  fail(error)
+}
+
+export async function listWorkPermits(workId: string): Promise<WorkPermit[]> {
+  const { data, error } = await db()
+    .from('work_permits')
+    .select('id, request_id, kind, hazards, measures, status, requested_at, review_note, valid_from, valid_until')
+    .eq('request_id', workId)
+    .order('requested_at', { ascending: false })
+  fail(error)
+  return data as WorkPermit[]
+}
+
+export async function listPendingPermits(tenantId: string): Promise<PendingPermit[]> {
+  const { data, error } = await db()
+    .from('work_permits')
+    .select('id, request_id, kind, hazards, measures, status, requested_at, review_note, valid_from, valid_until, work_requests(title)')
+    .eq('tenant_id', tenantId)
+    .eq('status', 'requested')
+    .order('requested_at')
+  fail(error)
+  return (data as unknown as Array<WorkPermit & { work_requests: { title: string } | null }>).map(({ work_requests, ...p }) => ({ ...p, work_title: work_requests?.title ?? '—' }))
+}
+
+export async function requestWorkPermit(workId: string, kind: PermitKind, hazards: string, measures: string): Promise<void> {
+  const { error } = await db().rpc('request_work_permit', { p_request: workId, p_kind: kind, p_hazards: hazards, p_measures: measures })
+  fail(error)
+}
+
+export async function reviewWorkPermit(permitId: string, approve: boolean, note: string, hours: number): Promise<void> {
+  const { error } = await db().rpc('review_work_permit', { p_permit: permitId, p_approve: approve, p_note: note, p_hours: hours })
+  fail(error)
+}
+
+export async function closeWorkPermit(permitId: string): Promise<void> {
+  const { error } = await db().rpc('close_work_permit', { p_permit: permitId })
+  fail(error)
+}
+
+export async function myAccessPass(): Promise<string> {
+  const { data, error } = await db().rpc('my_access_pass')
+  fail(error)
+  return data as string
+}
+
+export async function rotateMyAccessPass(): Promise<string> {
+  const { data, error } = await db().rpc('rotate_my_access_pass')
+  fail(error)
+  return data as string
+}
+
+export async function verifyAccessPass(tenantId: string, code: string, action: 'check' | 'entry' | 'exit'): Promise<AccessCheck> {
+  const { data, error } = await db().rpc('verify_access_pass', { p_tenant: tenantId, p_code: code, p_action: action })
+  fail(error)
+  return data as AccessCheck
+}
+
+export async function listAccessEvents(tenantId: string): Promise<AccessEvent[]> {
+  const { data, error } = await db().rpc('list_access_events', { p_tenant: tenantId, p_limit: 50 })
+  fail(error)
+  return data as AccessEvent[]
 }

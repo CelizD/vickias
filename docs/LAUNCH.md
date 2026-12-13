@@ -31,3 +31,8 @@
 - Límite de peticiones por IP: detrás de una red compartida (oficina) varios usuarios comparten el cupo.
 - Sin segundo factor de autenticación (depende de Supabase Auth: activarlo para administradores es recomendable).
 - Sin borrado de cuenta automático ni anonimización de la bitácora más allá de lo descrito.
+
+## Seguridad e inducciones (Fase 8)
+- Antes de exigir un curso a todo el mundo, crea el curso y registra las inducciones presenciales ya hechas; si no, todos quedan «No apto» al marcarlo obligatorio.
+- El QR del pase abre `/?verify=<código>` y solo funciona con sesión del personal de la empresa; el código no sirve para nada más. Si alguien lo comparte, que genere uno nuevo desde su portal.
+- Pendiente de decidir con tu asesor: tiempo de conservación de la bitácora de accesos y aviso de privacidad para este dato.

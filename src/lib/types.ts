@@ -246,6 +246,8 @@ export interface WorkRequest {
   assignee_name: string | null
   check_in_at: string | null
   check_out_at: string | null
+  /** Tipos de permiso de trabajo que se exigen antes de la entrada. */
+  permit_kinds: PermitKind[]
   created_at: string
 }
 
@@ -296,3 +298,40 @@ export interface QssOutboxItem {
   attempts: number
   last_error: string | null
 }
+
+// --- Seguridad e inducciones (Fase 8) ---
+export type PermitKind = 'height' | 'confined_space' | 'hot_work' | 'electrical' | 'excavation' | 'other'
+export const PERMIT_KIND_LABEL: Record<PermitKind, string> = {
+  height: 'Trabajo en altura', confined_space: 'Espacio confinado', hot_work: 'Trabajo en caliente',
+  electrical: 'Trabajo eléctrico', excavation: 'Excavación', other: 'Otro',
+}
+export type PermitStatus = 'requested' | 'approved' | 'rejected' | 'closed' | 'canceled'
+export const PERMIT_STATUS_LABEL: Record<PermitStatus, string> = {
+  requested: 'Por revisar', approved: 'Aprobado', rejected: 'Rechazado', closed: 'Cerrado', canceled: 'Cancelado',
+}
+export interface WorkPermit {
+  id: string; request_id: string; kind: PermitKind; hazards: string; measures: string; status: PermitStatus
+  requested_at: string; review_note: string; valid_from: string | null; valid_until: string | null
+}
+export interface PendingPermit extends WorkPermit { work_title: string }
+
+export interface SafetyCourse {
+  id: string; title: string; description: string; material: string; validity_months: number | null
+  pass_score: number | null; required: boolean; active: boolean
+}
+export interface CourseQuestionInput { question: string; options: string[]; correct: number }
+export type CourseState = 'valid' | 'expiring' | 'expired' | 'missing'
+export const COURSE_STATE_LABEL: Record<CourseState, string> = { valid: 'Vigente', expiring: 'Por vencer', expired: 'Vencido', missing: 'Pendiente' }
+export interface MyCourse {
+  course_id: string; title: string; description: string; required: boolean; validity_months: number | null; has_quiz: boolean
+  state: CourseState; completed_at: string | null; expires_at: string | null; attempts_today: number
+}
+export interface SafetyOverviewRow {
+  company_id: string; company_name: string; member_id: string; member_name: string; course_id: string; course_title: string
+  required: boolean; state: CourseState; expires_at: string | null
+}
+export interface AccessCheck {
+  found: boolean; member_id?: string; name?: string; company?: string; role?: string; apt?: boolean; allowed?: boolean
+  action?: 'check' | 'entry' | 'exit'; issues?: Array<{ kind: 'document' | 'course'; name: string; state: string }>
+}
+export interface AccessEvent { id: string; kind: 'entry' | 'exit' | 'denied'; person: string | null; company: string | null; created_at: string }

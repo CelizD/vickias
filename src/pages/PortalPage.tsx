@@ -5,13 +5,14 @@ import { MessagesPanel } from '../components/MessagesPanel'
 import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
 import { WorkPanel } from '../components/WorkPanel'
 import { PortalDocuments } from '../components/PortalDocuments'
+import { PortalSafety } from '../components/PortalSafety'
 import { InviteBox } from '../components/InviteBox'
 import { ErrorNote, Shell } from '../components/Shell'
 import { listExternalPeople, listInvitations, revokeInvitation, setExternalMemberStatus } from '../lib/api'
 import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'comunicados' | 'trabajos' | 'mensajes' | 'documentos' | 'equipo'
+type Tab = 'comunicados' | 'trabajos' | 'mensajes' | 'documentos' | 'seguridad' | 'equipo'
 const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos', work: 'trabajos' }
 
 /** Portal de la persona externa: comunicados, mensajes, documentos y, si es responsable, su equipo. */
@@ -29,6 +30,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
     ['trabajos', 'Trabajos'],
     ['mensajes', 'Mensajes'],
     ['documentos', 'Documentos'],
+    ['seguridad', 'Seguridad'],
     ...(isLead ? ([['equipo', 'Mi equipo']] as Array<[Tab, string]>) : []),
   ]
 
@@ -75,6 +77,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
           canClose={false}
         />
       )}
+      {tab === 'seguridad' && <PortalSafety key={`s-${m.id}`} tenantId={m.tenant.id} canWork={canWrite} />}
       {tab === 'documentos' && <PortalDocuments key={`d-${m.id}`} membership={m} />}
       {tab === 'equipo' && isLead && <TeamSection key={`t-${m.id}`} membership={m} />}
     </Shell>
