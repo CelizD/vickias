@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { initialOf } from '../lib/initial'
 import { consumeOpenParam } from '../lib/pwa'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
@@ -32,26 +33,26 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
   const m = memberships[Math.min(index, memberships.length - 1)]
   const isLead = m.role === 'ext_admin'
   const canWrite = m.role === 'ext_admin' || m.role === 'ext_technician'
-  const tabs: Array<[Tab, string]> = [
-    ['comunicados', 'Comunicados'],
-    ['trabajos', 'Trabajos'],
-    ['turnos', 'Turnos'],
-    ['mensajes', 'Mensajes'],
-    ['documentos', 'Documentos'],
-    ['seguridad', 'Seguridad'],
-    ['incidentes', 'Incidentes'],
-    ...(isLead ? ([['contratos', 'Contratos'], ['facturas', 'Cotizaciones y facturas'], ['evaluaciones', 'Evaluaciones'], ['equipo', 'Mi equipo']] as Array<[Tab, string]>) : []),
-    ['soporte', 'Soporte'],
+  const L: Record<Tab, string> = {
+    comunicados: 'Comunicados', trabajos: 'Trabajos', turnos: 'Turnos', mensajes: 'Mensajes', documentos: 'Documentos', seguridad: 'Seguridad',
+    incidentes: 'Incidentes', contratos: 'Contratos', facturas: 'Cotizaciones y facturas', evaluaciones: 'Evaluaciones', equipo: 'Mi equipo', soporte: 'Soporte',
+  }
+  const groups: Array<[string, Tab[]]> = [
+    ['Mi trabajo', ['trabajos', 'turnos', 'seguridad', 'incidentes']],
+    ['Documentos y pagos', ['documentos', ...(isLead ? (['contratos', 'facturas'] as Tab[]) : [])]],
+    ['Comunicación', ['comunicados', 'mensajes']],
+    ['Mi empresa', [...(isLead ? (['evaluaciones', 'equipo'] as Tab[]) : []), 'soporte']],
   ]
 
   const nav = (
     <nav className="tabs main" aria-label="Secciones">
-            {tabs.map(([key, label]) => (
-              <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
-                {label}
-              </button>
-            ))}
-          </nav>
+      {groups.map(([group, keys]) => [
+        <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
+        ...keys.map((key) => (
+          <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{L[key]}</button>
+        )),
+      ])}
+    </nav>
   )
 
   return (
@@ -62,6 +63,13 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       subtitle={`Trabajas con ${m.tenant.name}`}
       right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
     >
+      <div className="portal-head">
+        <span className="who-block" data-initial={initialOf(m.tenant.name)}>
+          <strong>{m.tenant.name}</strong>
+          <span className="muted">Tu cliente</span>
+        </span>
+        <span className="muted">Tu rol: <span className="badge">{EXT_ROLE_LABEL[m.role]}</span></span>
+      </div>
       {memberships.length > 1 && (
         <label className="inline">
           Cliente:{' '}
@@ -74,9 +82,6 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
           </select>
         </label>
       )}
-      <p className="muted">
-        Tu rol: <span className="badge">{EXT_ROLE_LABEL[m.role]}</span>
-      </p>
       <section className="side-main">
       {tab === 'comunicados' && (
         <AnnouncementsPanel key={`a-${m.id}`} tenantId={m.tenant.id} mode="external" canPublish={false} canAck={canWrite} companies={[m.company]} />
@@ -134,11 +139,11 @@ function TeamSection({ membership: m }: { membership: ExternalMembership }) {
       <ErrorNote message={error ?? people.error} />
       <ul className="list">
         {team.map((p) => (
-          <li key={p.id}>
-            <span>
+          <li key={p.id} className="person">
+            <span className="who-block" data-initial={initialOf(p.name)}>
               <strong>{p.name}</strong> <span className="muted">{p.email}</span>
             </span>
-            <span>
+            <span className="actions">
               <span className="badge">{EXT_ROLE_LABEL[p.role]}</span>{' '}
               {p.status === 'disabled' && <span className="badge bad">Deshabilitado</span>}{' '}
               <button className="btn ghost" onClick={() => setCardId(cardId === p.id ? null : p.id)}>

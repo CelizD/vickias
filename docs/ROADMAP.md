@@ -97,3 +97,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Legal y Estado: logo, índice por secciones y tarjetas en Legal; tarjeta con indicadores de color en Estado.
 - [x] Recuperar contraseña e invitación: tarjeta con logo estilo acceso, resumen de la invitación destacado.
 - [x] Bienvenida y guía: ventana modal con logo, pasos numerados con título, cierra con Escape.
+- [x] Portal del proveedor: menú agrupado (Mi trabajo, Documentos y pagos, Comunicación, Mi empresa), tarjeta de cliente y rol, equipo con avatares.
