@@ -38,4 +38,5 @@ export const LIMITS = {
   invitation: { name: 'send-invitation', limit: 20, windowSeconds: 3600 },
   connect: { name: 'qss-connect', limit: 10, windowSeconds: 600 },
   billing: { name: 'billing', limit: 20, windowSeconds: 600 },
+  sync: { name: 'qss-sync', limit: 12, windowSeconds: 600 },
 } satisfies Record<string, LimitRule>

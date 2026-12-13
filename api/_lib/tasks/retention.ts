@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '../http-types.js'
 import { isAuthorizedCron } from '../cron.js'
+import { purgeOrphanFiles } from '../storageCleanup.js'
 
 /** Cron semanal: borra datos operativos viejos (notificaciones, eventos y envíos de QSS, límites, invitaciones sin usar). No toca la bitácora ni los trabajos. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -22,5 +23,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(500).json({ error: 'No se pudo limpiar' })
     return
   }
-  res.status(200).json({ ok: true, removed: data })
+  let files: Awaited<ReturnType<typeof purgeOrphanFiles>> | null = null
+  try {
+    files = await purgeOrphanFiles(admin)
+  } catch (err) {
+    // Si falta la migración 22 o falla el almacenamiento, la limpieza de datos ya se hizo: se informa y se sigue.
+    console.error('orphan files failed', err instanceof Error ? err.message : 'unknown')
+  }
+  res.status(200).json({ ok: true, removed: data, files })
 }

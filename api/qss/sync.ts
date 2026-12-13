@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { pollConnections, processOutbox } from '../_lib/qss.js'
 import { encryptionKey, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime.js'
+import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
 import { adminClient } from '../_lib/stripe.js'
 
 /** "Sincronizar ahora": barrido de respaldo y envío de pendientes de esa empresa. */
@@ -15,6 +16,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = encryptionKey()
   if (!admin || !key) {
     res.status(500).json({ error: 'Servidor sin configurar' })
+    return
+  }
+  if (!(await allow(admin, LIMITS.sync, clientIp(req.headers)))) {
+    res.setHeader('Retry-After', '600')
+    res.status(429).json({ error: 'Demasiadas sincronizaciones. Espera unos minutos.' })
     return
   }
   const auth = await requireTenantAdmin(admin, req.headers.authorization, (req.body as { tenantId?: unknown } | null)?.tenantId)
