@@ -81,3 +81,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 
 - [x] Aviso de invitación pendiente: migración 25 (`my_pending_invitations`, `accept_my_invitation`; exige correo confirmado) y banner «Aceptar invitación» en el panel, portal y onboarding.
 - [x] Rediseño del frontend: barra lateral con secciones agrupadas (escritorio), pestañas deslizables (celular), tarjetas, botones y colores unificados.
+- [x] Paneles, tablas y formularios: rejilla de campos, tablas con encabezado, sub-pestañas en cápsula, acciones discretas.

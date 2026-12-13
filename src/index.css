@@ -216,3 +216,55 @@ a { color: var(--brand); }
 .steps li::before { content: counter(s); position: absolute; left: 0; top: 0.05rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--brand-soft); color: var(--brand-dark); font-weight: 700; display: grid; place-items: center; font-size: 0.9rem; }
 .steps li span { color: var(--muted); font-size: 0.92rem; }
 @media (max-width: 899px) { .onboard { grid-template-columns: minmax(0, 1fr); } }
+
+/* ================= Paneles, tablas y formularios ================= */
+/* Formularios sueltos dentro de una tarjeta: rejilla de campos con espacio entre ellos. */
+.card:has(> label), .card:has(> .row > label) { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.85rem 1rem; align-items: end; }
+.card:has(> label) > :not(label), .card:has(> .row > label) > :not(label) { grid-column: 1 / -1; }
+.card:has(> label) > h3 { margin: 0; font-size: 1.05rem; color: var(--ink); }
+.card:has(> label) > label:has(textarea), .card:has(> label) > label.wide { grid-column: 1 / -1; }
+.card:has(> label) > .btn { justify-self: start; }
+.form > .btn, form.card > .btn { justify-self: start; }
+.form > h2:first-child, .card > h3:first-child { margin-top: 0; }
+label > input[type='date'], label > select { width: 100%; }
+
+/* Botones: espacio entre ellos y filas con acciones más discretas. */
+.btn + .btn { margin-left: 0.4rem; }
+p:has(> .btn), .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+p:has(> .btn) > .btn + .btn { margin-left: 0; }
+.list li .btn, .cards .btn, .card > .row .btn { padding: 0.35rem 0.8rem; font-size: 0.9rem; min-height: 0; }
+.list li .btn:not(.ghost):not(.link), .cards .btn:not(.ghost):not(.link) { background: var(--brand-soft); color: var(--brand-dark); }
+.list li .btn:not(.ghost):not(.link):hover:not(:disabled), .cards .btn:not(.ghost):not(.link):hover:not(:disabled) { background: #d9e4fb; }
+.btn.link { font-weight: 600; }
+
+/* Listas: título claro, detalle secundario, acciones a la derecha. */
+.list li { padding: 0.8rem 1rem; gap: 0.5rem 1rem; align-items: flex-start; }
+.list li > span:first-child { flex: 1 1 18rem; }
+.list li strong { font-weight: 650; }
+.list li .muted { font-size: 0.88rem; }
+.cards > li, .cards > .card { display: block; }
+
+/* Tablas */
+table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 0.92rem; box-shadow: var(--shadow); }
+th, td { padding: 0.6rem 0.8rem; text-align: left; border-bottom: 1px solid #edf0f7; vertical-align: middle; }
+thead th { background: #f6f8fd; color: #3b4766; font-weight: 650; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+tbody tr:last-child > * { border-bottom: 0; }
+tbody tr:hover > td, tbody tr:hover > th { background: #fafbff; }
+tbody th[scope='row'] { font-weight: 600; background: #fcfcfe; white-space: nowrap; }
+
+/* Sub-pestañas dentro de un panel: botones tipo cápsula. */
+.tabs.sub { border: 0; background: #e9edf7; padding: 0.25rem; border-radius: 10px; display: inline-flex; max-width: 100%; margin: 0 0 1rem; gap: 0.15rem; }
+.tabs.sub button { border: 0; border-radius: 8px; padding: 0.4rem 0.9rem; color: #3b4766; }
+.tabs.sub button.active { background: #fff; color: var(--brand-dark); box-shadow: 0 1px 3px rgba(20, 33, 61, 0.15); font-weight: 650; border: 0; }
+.tabs.sub button:not(.active):hover { background: rgba(255, 255, 255, 0.6); }
+/* En un panel con barra lateral, las pestañas internas (sin la clase sub) también van en cápsula. */
+.side-main > .tabs:not(.sub), .side-main section > .tabs:not(.sub) { border: 0; background: #e9edf7; padding: 0.25rem; border-radius: 10px; display: inline-flex; max-width: 100%; gap: 0.15rem; margin-bottom: 1rem; }
+.side-main > .tabs:not(.sub) button, .side-main section > .tabs:not(.sub) button { border: 0; border-radius: 8px; padding: 0.4rem 0.9rem; border-bottom: 0; }
+.side-main > .tabs:not(.sub) button.active, .side-main section > .tabs:not(.sub) button.active { background: #fff; box-shadow: 0 1px 3px rgba(20, 33, 61, 0.15); color: var(--brand-dark); border: 0; }
+
+/* Encabezado de sección y estados vacíos */
+.side-main > section > h2:first-child, .side-main > section > .row:first-child h2 { margin-top: 0.2rem; }
+.side-main > section > p.muted:only-of-type, p.muted:only-child { padding: 1.25rem; text-align: center; background: var(--surface); border: 1px dashed #cfd6e8; border-radius: var(--radius); }
+.badge { vertical-align: middle; }
+fieldset { padding: 0.8rem 1rem; background: #fbfcff; }
+legend { font-weight: 650; padding: 0 0.4rem; }
