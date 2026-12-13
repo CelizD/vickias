@@ -889,26 +889,92 @@ export async function listAccessEvents(tenantId: string): Promise<AccessEvent[]>
 
 // ---------- Mi perfil ----------
 
-export type MyProfile = { id: string; email: string; fullName: string }
+export interface MyProfile {
+  id: string
+  email: string
+  fullName: string
+  phone: string
+  jobTitle: string
+  emergencyName: string
+  emergencyPhone: string
+  avatarPath: string
+}
+export type ProfileFields = Pick<MyProfile, 'fullName' | 'phone' | 'jobTitle' | 'emergencyName' | 'emergencyPhone'>
+
+const AVATARS_BUCKET = 'avatars'
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024
+const AVATAR_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }
 
 export async function getMyProfile(): Promise<MyProfile> {
-  const { data: u, error: ue } = await db().auth.getUser()
-  fail(ue)
-  const id = u.user?.id
-  if (!id) throw new Error('No hay sesión.')
-  const { data, error } = await db().from('profiles').select('id, email, full_name').eq('id', id).maybeSingle()
+  const { data, error } = await db().rpc('my_profile')
   fail(error)
-  return { id, email: (data?.email as string | undefined) ?? u.user?.email ?? '', fullName: (data?.full_name as string | undefined) ?? '' }
+  const r = data as Record<string, string> | null
+  if (!r) throw new Error('No se encontró tu perfil.')
+  return {
+    id: r.id, email: r.email ?? '', fullName: r.full_name ?? '', phone: r.phone ?? '', jobTitle: r.job_title ?? '',
+    emergencyName: r.emergency_name ?? '', emergencyPhone: r.emergency_phone ?? '', avatarPath: r.avatar_path ?? '',
+  }
 }
 
-/** Solo cambia el nombre: la política RLS limita la edición a la propia fila. */
-export async function updateMyName(fullName: string): Promise<void> {
-  const name = fullName.trim()
-  if (name.length < 2 || name.length > 120) throw new Error('El nombre debe tener entre 2 y 120 caracteres.')
+const PHONE_RE = /^[0-9 +().-]{0,40}$/
+
+/** Valida en el cliente (mensajes claros); el servidor vuelve a validar todo. */
+export function checkProfileFields(f: ProfileFields): string | null {
+  const name = f.fullName.trim()
+  if (name.length < 2 || name.length > 120) return 'El nombre debe tener entre 2 y 120 caracteres.'
+  if (f.jobTitle.trim().length > 80) return 'El puesto admite hasta 80 caracteres.'
+  if (!PHONE_RE.test(f.phone.trim())) return 'El teléfono solo admite números, espacios y + ( ) . -'
+  if (!PHONE_RE.test(f.emergencyPhone.trim())) return 'El teléfono de emergencia solo admite números, espacios y + ( ) . -'
+  if (f.emergencyName.trim().length > 120) return 'El nombre del contacto de emergencia admite hasta 120 caracteres.'
+  return null
+}
+
+export async function updateMyProfile(f: ProfileFields): Promise<void> {
+  const problem = checkProfileFields(f)
+  if (problem) throw new Error(problem)
+  const { error } = await db().rpc('update_my_profile', {
+    p_full_name: f.fullName, p_phone: f.phone, p_job_title: f.jobTitle,
+    p_emergency_name: f.emergencyName, p_emergency_phone: f.emergencyPhone,
+  })
+  fail(error)
+}
+
+export function checkAvatarFile(file: { type: string; size: number }): string | null {
+  if (!AVATAR_TYPES[file.type]) return 'La foto debe ser JPG, PNG o WebP.'
+  if (file.size <= 0) return 'El archivo está vacío.'
+  if (file.size > AVATAR_MAX_BYTES) return 'La foto no puede pesar más de 2 MB.'
+  return null
+}
+
+/** Sube la foto (archivo nuevo en tu carpeta), la activa y borra la anterior. Devuelve la ruta nueva. */
+export async function uploadAvatar(file: File): Promise<string> {
+  const problem = checkAvatarFile(file)
+  if (problem) throw new Error(problem)
   const { data: u, error: ue } = await db().auth.getUser()
   fail(ue)
   if (!u.user) throw new Error('No hay sesión.')
-  const { data, error } = await db().from('profiles').update({ full_name: name }).eq('id', u.user.id).select('id')
+  const path = `${u.user.id}/${crypto.randomUUID()}.${AVATAR_TYPES[file.type]}`
+  const up = await db().storage.from(AVATARS_BUCKET).upload(path, file, { contentType: file.type, upsert: false })
+  if (up.error) throw new Error('No se pudo subir la foto.')
+  const { data, error } = await db().rpc('set_my_avatar', { p_path: path })
+  if (error) {
+    await db().storage.from(AVATARS_BUCKET).remove([path])
+    throw new Error('No se pudo guardar la foto.')
+  }
+  const old = data as string
+  if (old) await db().storage.from(AVATARS_BUCKET).remove([old]) // si falla, solo queda un archivo huérfano propio
+  return path
+}
+
+export async function removeAvatar(): Promise<void> {
+  const { data, error } = await db().rpc('set_my_avatar', { p_path: '' })
   fail(error)
-  if (!data || data.length === 0) throw new Error('No se pudo guardar el perfil.')
+  const old = data as string
+  if (old) await db().storage.from(AVATARS_BUCKET).remove([old])
+}
+
+export async function avatarUrl(path: string): Promise<string | null> {
+  if (!path) return null
+  const { data, error } = await db().storage.from(AVATARS_BUCKET).createSignedUrl(path, 300)
+  return error ? null : data.signedUrl
 }

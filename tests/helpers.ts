@@ -5,7 +5,7 @@ import { PGlite } from '@electric-sql/pglite'
 const MIGRATIONS_DIR = join(__dirname, '..', 'supabase', 'migrations')
 
 // Emula lo mínimo del esquema `auth` de Supabase.
-const AUTH_STUB = `
+export const AUTH_STUB = `
   CREATE ROLE anon NOLOGIN;
   CREATE ROLE authenticated NOLOGIN;
   CREATE ROLE service_role NOLOGIN;

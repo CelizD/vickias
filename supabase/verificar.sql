@@ -6,8 +6,8 @@ select tablename from pg_tables where schemaname = 'public' and not rowsecurity;
 -- 2) Debe devolver 38 (tablas creadas).
 select count(*) as tablas from pg_tables where schemaname = 'public';
 
--- 3) Debe devolver 2 filas: los buckets privados de archivos.
-select id, public from storage.buckets where id in ('documents', 'evidence');
+-- 3) Debe devolver 3 filas (todas con public = false): los buckets privados de archivos.
+select id, public from storage.buckets where id in ('documents', 'evidence', 'avatars');
 
 -- 4) Debe devolver 1 fila: el disparador que crea el perfil al registrarse.
 select tgname from pg_trigger where tgname = 'on_auth_user_created';
