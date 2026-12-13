@@ -32,7 +32,7 @@ export function downloadCsv(filename: string, content: string): void {
 }
 
 /** Nombre de archivo seguro: sin acentos ni caracteres raros. */
-export function safeFilename(base: string, date = new Date().toISOString().slice(0, 10)): string {
+export function safeFilename(base: string, date = new Date().toISOString().slice(0, 10), ext = 'csv'): string {
   const clean = base.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'reporte'
-  return `${clean}-${date}.csv`
+  return `${clean}-${date}.${ext}`
 }

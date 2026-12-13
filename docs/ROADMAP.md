@@ -42,3 +42,9 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Auditoría de altas y bajas (`attachment.added` / `attachment.removed`).
 - Límite: si el personal quita un adjunto ajeno, el archivo queda en el almacenamiento sin ser accesible (Supabase no permite borrarlo desde SQL); si lo quita quien lo subió, el cliente lo borra.
 - Pendiente: no hay vista previa dentro de la app ni antivirus; los archivos se descargan.
+
+## Fase 14: Reportes en PDF
+
+- [x] Cada reporte se descarga también en PDF (A4, horizontal si tiene más de 6 columnas): título, empresa, rango de fechas, fecha de generación, total de filas, encabezado repetido en cada página y numeración "Página X de Y".
+- [x] Se genera en el navegador (jsPDF + autotable), cargados solo al pedir el PDF; el paquete principal no crece.
+- Límite: la fuente estándar cubre español y Latin-1; otros alfabetos o emojis salen como "?". Sin gráficas ni logotipo todavía.

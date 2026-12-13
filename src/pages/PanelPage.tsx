@@ -78,7 +78,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       {tab === 'externos' && <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'trabajos' && <WorkPanel key={current.tenant.id} tenantId={current.tenant.id} role={canManage ? 'staff_manage' : 'staff_view'} companies={list} />}
       {tab === 'seguridad' && <SafetyPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} initialCode={verifyCode} />}
-      {tab === 'reportes' && <ReportsPanel key={current.tenant.id} tenantId={current.tenant.id} />}
+      {tab === 'reportes' && <ReportsPanel key={current.tenant.id} tenantId={current.tenant.id} tenantName={current.tenant.name} />}
       {tab === 'facturas' && <BillingDocsPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} canSubmit={false} />}
       {tab === 'contratos' && <ContractsPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} companies={list} />}
       {tab === 'incidentes' && <IncidentsPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} canReport={canManage} companies={list} />}

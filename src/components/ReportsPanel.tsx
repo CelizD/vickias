@@ -1,27 +1,33 @@
 import { useState } from 'react'
 import { ErrorNote } from './Shell'
 import { downloadCsv, safeFilename, toCsv } from '../lib/csv'
+import { buildReportPdf, downloadBlob } from '../lib/pdf'
 import { REPORTS, filterByDate } from '../lib/reports'
 
-/** Reportes descargables en CSV, con filtro opcional por rango de fechas. */
-export function ReportsPanel({ tenantId }: { tenantId: string }) {
+/** Reportes descargables en CSV o PDF, con filtro opcional por rango de fechas. */
+export function ReportsPanel({ tenantId, tenantName }: { tenantId: string; tenantName?: string }) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const [busy, setBusy] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null) // `${clave}:${formato}`
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
 
-  async function run(key: string) {
+  async function run(key: string, format: 'csv' | 'pdf') {
     const def = REPORTS.find((r) => r.key === key)
     if (!def) return
     if (from && to && to < from) { setError('La fecha final no puede ser anterior a la inicial.'); return }
-    setBusy(key)
+    setBusy(`${key}:${format}`)
     setError(null)
     setInfo(null)
     try {
       const data = await def.load(tenantId)
       const rows = filterByDate(data.rows, data.dateColumn, from, to)
-      downloadCsv(safeFilename(def.label), toCsv(data.headers, rows))
+      if (format === 'pdf') {
+        const blob = await buildReportPdf({ title: def.label, organization: tenantName, headers: data.headers, rows, from, to })
+        downloadBlob(safeFilename(def.label, undefined, 'pdf'), blob)
+      } else {
+        downloadCsv(safeFilename(def.label), toCsv(data.headers, rows))
+      }
       setInfo(`${def.label}: ${rows.length} fila(s) descargadas.`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo generar el reporte.')
@@ -33,7 +39,7 @@ export function ReportsPanel({ tenantId }: { tenantId: string }) {
   return (
     <section>
       <h2>Reportes</h2>
-      <p className="muted">Descarga la información en CSV para abrirla en Excel o Google Sheets. El rango de fechas aplica a los reportes que tienen fecha.</p>
+      <p className="muted">Descarga la información en CSV (para Excel o Google Sheets) o en PDF (para imprimir o enviar). El rango de fechas aplica a los reportes que tienen fecha.</p>
       <label>Desde <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>{' '}
       <label>Hasta <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
       <ErrorNote message={error} />
@@ -42,9 +48,14 @@ export function ReportsPanel({ tenantId }: { tenantId: string }) {
         {REPORTS.map((r) => (
           <li key={r.key}>
             <span><strong>{r.label}</strong><div className="muted">{r.description}</div></span>
-            <button className="btn" disabled={busy !== null} onClick={() => void run(r.key)}>
-              {busy === r.key ? 'Generando…' : 'Descargar CSV'}
-            </button>
+            <span>
+              <button className="btn" disabled={busy !== null} onClick={() => void run(r.key, 'csv')}>
+                {busy === `${r.key}:csv` ? 'Generando…' : 'Descargar CSV'}
+              </button>{' '}
+              <button className="btn" disabled={busy !== null} onClick={() => void run(r.key, 'pdf')}>
+                {busy === `${r.key}:pdf` ? 'Generando…' : 'Descargar PDF'}
+              </button>
+            </span>
           </li>
         ))}
       </ul>
