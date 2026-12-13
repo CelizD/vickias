@@ -70,7 +70,7 @@ export async function requireTenantAdmin(admin: Admin, authHeader: string | unde
   const { data: m, error: mErr } = await admin.from('tenant_members').select('role').eq('tenant_id', tenantId).eq('user_id', data.user.id).maybeSingle()
   if (mErr) {
     console.error('requireTenantAdmin lookup failed', mErr.code ?? 'unknown')
-    return { status: 500, error: 'No se pudo verificar tu rol (revisa SUPABASE_SERVICE_ROLE_KEY)' }
+    return { status: 500, error: `No se pudo verificar tu rol (revisa SUPABASE_SERVICE_ROLE_KEY y sus permisos). Código: ${mErr.code ?? 'desconocido'}` }
   }
   if (m?.role !== 'admin') return { status: 403, error: 'Solo un administrador puede gestionar la integración' }
   return { userId: data.user.id, tenantId }
