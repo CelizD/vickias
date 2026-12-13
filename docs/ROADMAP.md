@@ -7,7 +7,7 @@
 - [x] **Fase 4 · Cobro:** Stripe (planes por externos activos), límites, prueba gratis de 14 días, consola del operador. Precios y límites son datos editables (`plans`), pendientes de definir.
 - [x] **Fase 5 · Trabajo en campo:** solicitudes de trabajo (prioridad, lista de revisión, fecha límite), asignación solo a personas «Apto» (se revalida al registrar entrada), entrada/salida con ubicación opcional, evidencias privadas (JPG/PNG/PDF ≤10 MB), reporte con lista marcada y firma de quien recibe, revisión (aprobar o pedir correcciones con reenvío), cancelación, historial y avisos.
 - [ ] **Fase 5b · Modo sin conexión y push:** PWA con *service worker*, cola de acciones/fotos sin señal y notificaciones push (comparten el *service worker*). Hoy el trabajo en campo requiere conexión.
-- [ ] **Fase 6 · Integración con QSS (camino A):** conector, webhooks, escritura de vuelta, consulta de respaldo.
+- [x] **Fase 6 · Integración con QSS (camino A, sin cambios en QSS):** conexión con clave API y secreto de webhook (cifrados), webhooks firmados `X-QSS-Signature` (OT creada/completada), barrido de respaldo cada 15 min, el coordinador ofrece OT elegidas a una empresa externa, escritura de vuelta opcional (iniciar / completar) con reintentos. Pendiente por validar contra un QSS real (formato exacto de la lista de OT y permisos de la clave).
 - [ ] **Fase 7 · Endurecimiento y lanzamiento.**
 
 ## Pendiente por definir

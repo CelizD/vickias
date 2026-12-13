@@ -264,3 +264,35 @@ export interface Assignee {
   role: ExtRole
   apt: boolean
 }
+
+export interface QssConnection {
+  id: string
+  base_url: string
+  writeback: boolean
+  status: 'active' | 'error' | 'paused'
+  last_event_at: string | null
+  last_poll_at: string | null
+  last_error: string | null
+}
+
+export interface QssOrder {
+  id: string
+  qss_order_id: string
+  folio: string
+  title: string
+  order_type: string
+  priority: string
+  equipment_code: string
+  equipment_name: string
+  state: 'open' | 'completed' | 'closed'
+  work_request_id: string | null
+  first_seen_at: string
+}
+
+export interface QssOutboxItem {
+  id: string
+  action: 'start' | 'complete'
+  state: 'pending' | 'sending' | 'sent' | 'failed'
+  attempts: number
+  last_error: string | null
+}

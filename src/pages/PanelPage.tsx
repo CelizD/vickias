@@ -6,13 +6,14 @@ import { ExternalsPanel } from '../components/ExternalsPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
 import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
 import { Shell } from '../components/Shell'
+import { QssPanel } from '../components/QssPanel'
 import { WorkPanel } from '../components/WorkPanel'
 import { TeamPanel } from '../components/TeamPanel'
 import { listCompanies } from '../lib/api'
 import type { TenantMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'externos' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'plan'
+type Tab = 'externos' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'plan' | 'qss'
 const TABS: Array<[Tab, string]> = [
   ['externos', 'Externos'],
   ['trabajos', 'Trabajos'],
@@ -20,6 +21,7 @@ const TABS: Array<[Tab, string]> = [
   ['mensajes', 'Mensajes'],
   ['comunicados', 'Comunicados'],
   ['equipo', 'Equipo'],
+  ['qss', 'QSS'],
   ['plan', 'Plan y facturación'],
 ]
 const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos', work: 'trabajos' }
@@ -73,6 +75,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
         <AnnouncementsPanel key={current.tenant.id} tenantId={current.tenant.id} mode="staff" canPublish={canManage} canAck={false} companies={list} />
       )}
       {tab === 'equipo' && <TeamPanel key={current.tenant.id} tenant={current.tenant} isAdmin={current.role === 'admin'} />}
+      {tab === 'qss' && <QssPanel key={current.tenant.id} tenantId={current.tenant.id} isAdmin={current.role === 'admin'} canOffer={canManage} companies={list} />}
       {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} />}
     </Shell>
   )

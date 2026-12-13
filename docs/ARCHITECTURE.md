@@ -86,3 +86,11 @@
 - **Visibilidad:** personal ve todo; responsable y lector externos, lo de su empresa; un técnico, solo lo asignado a él. Las evidencias y reportes siguen la visibilidad de la solicitud (bucket privado `evidence`, URL firmadas de 60 s).
 - **Cobro:** crear solicitudes se bloquea con la cuenta restringida; el trabajo ya iniciado se puede terminar.
 - **Límites:** la firma es una imagen PNG (≤150 KB) guardada con el reporte; la ubicación es opcional y solo se registra en entrada/salida.
+
+## Integración con QSS (Fase 6, camino A)
+- **Entrada:** QSS envía webhooks (`work_order.created|completed`) a `/api/qss/webhook?c=<id de conexión>`. Se verifica la firma HMAC-SHA256 (`t=…,v1=…`, tolerancia de 5 min) con el secreto de esa conexión **antes** de leer el cuerpo; cada entrega es idempotente por `X-QSS-Delivery`. Si un webhook se pierde, el cron de 15 min hace un barrido de `GET /api/work-orders` (entregas `poll:<orden>:<estado>`, también idempotentes).
+- **Qué se guarda:** solo un resumen de cada OT (`qss_orders`): folio, título, tipo, prioridad, equipo y estado. Los externos nunca ven la tabla; el personal solo ve las de su empresa.
+- **Elegir qué sale:** el coordinador ofrece una OT abierta a una empresa externa (`offer_qss_order`), lo que crea una solicitud de trabajo ligada (folio en `external_ref`). No se comparte nada automáticamente.
+- **Salida (opcional):** con «escritura de vuelta» activa, al iniciar el trabajo y al aprobarlo se encola un `PUT /api/work-orders/:id {status}` (tabla `qss_outbox`, reclamo con `SKIP LOCKED`, hasta 5 intentos con espera creciente). El estado «completada» solo lo pone QSS Communication cuando el personal aprobó el reporte.
+- **Secretos:** la clave `qss_live_…` y el secreto `whsec_…` se cifran con AES-256-GCM (`INTEGRATION_ENCRYPTION_KEY`) en el servidor; las columnas cifradas no tienen `GRANT` para ningún rol del navegador.
+- **SSRF:** solo `https` al dominio de QSS (sin rutas, credenciales, `localhost`, `.local`, IP privadas); se resuelve el DNS y se rechazan direcciones no públicas; sin redirecciones; 10 s de tiempo máximo; respuesta limitada a 2 MB. Limitación conocida: entre la resolución de DNS y la conexión podría cambiar la IP (*DNS rebinding*); la mitigación completa requeriría un *proxy* de salida con IP fija.

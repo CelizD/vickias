@@ -8,6 +8,9 @@ import type {
   PlanInfo,
   Announcement,
   Assignee,
+  QssConnection,
+  QssOrder,
+  QssOutboxItem,
   WorkDetailData,
   WorkPriority,
   WorkRequest,
@@ -637,3 +640,53 @@ export async function cancelWork(id: string, note: string): Promise<void> {
   const { error } = await db().rpc('cancel_work_request', { p_request: id, p_note: note })
   fail(error)
 }
+
+// ---------- Integración con QSS ----------
+
+export async function qssConnection(tenantId: string): Promise<QssConnection | null> {
+  const { data, error } = await db()
+    .from('qss_connections')
+    .select('id, base_url, writeback, status, last_event_at, last_poll_at, last_error')
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+  fail(error)
+  return data as QssConnection | null
+}
+
+export async function listQssOrders(tenantId: string): Promise<QssOrder[]> {
+  const { data, error } = await db()
+    .from('qss_orders')
+    .select('id, qss_order_id, folio, title, order_type, priority, equipment_code, equipment_name, state, work_request_id, first_seen_at')
+    .eq('tenant_id', tenantId)
+    .order('first_seen_at', { ascending: false })
+    .limit(200)
+  fail(error)
+  return data as QssOrder[]
+}
+
+export async function qssOutbox(tenantId: string): Promise<QssOutboxItem[]> {
+  const { data, error } = await db().from('qss_outbox').select('id, action, state, attempts, last_error').eq('tenant_id', tenantId).neq('state', 'sent')
+  fail(error)
+  return data as QssOutboxItem[]
+}
+
+export async function offerQssOrder(orderId: string, companyId: string): Promise<void> {
+  const { error } = await db().rpc('offer_qss_order', { p_order: orderId, p_company: companyId })
+  fail(error)
+}
+
+async function qssPost(path: string, method: 'POST' | 'DELETE', body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { data } = await db().auth.getSession()
+  const jwt = data.session?.access_token
+  if (!jwt) throw new Error('Sesión expirada.')
+  const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt}` }, body: JSON.stringify(body) })
+  const json = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (!res.ok) throw new Error(typeof json.error === 'string' ? json.error : 'No se pudo completar la operación.')
+  return json
+}
+
+export async function qssConnect(input: { tenantId: string; baseUrl: string; apiKey: string; webhookSecret: string; writeback: boolean }): Promise<string> {
+  return (await qssPost('/api/qss/connect', 'POST', input)).webhookUrl as string
+}
+export const qssDisconnect = (tenantId: string) => qssPost('/api/qss/connect', 'DELETE', { tenantId }).then(() => undefined)
+export const qssSyncNow = (tenantId: string) => qssPost('/api/qss/sync', 'POST', { tenantId }).then(() => undefined)

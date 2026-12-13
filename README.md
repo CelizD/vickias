@@ -51,3 +51,11 @@ Sin esas variables la app solo muestra una pantalla de estado.
    `price_…` de cada plan y ajusta los límites de externos. Hasta entonces nadie puede contratar.
 6. Cada empresa nueva recibe 14 días de prueba. Al terminar sin pagar queda en solo lectura (no se borra nada).
 Los límites actuales (25/25/100/500 externos) son provisionales: edítalos en la consola.
+
+## Conectar con QSS
+Requisitos: `INTEGRATION_ENCRYPTION_KEY` (32 bytes en hexadecimal: `openssl rand -hex 32`), `APP_URL` (https) y `CRON_SECRET`.
+1. En QSS → Integraciones crea una **clave API** (solo lectura basta para recibir OT; de **escritura** si quieres que QSS Communication avise el avance) y un **webhook** con los eventos «OT creada» y «OT completada» (copia su secreto `whsec_…`).
+2. En QSS Communication → pestaña **QSS** (administrador): pega la dirección de QSS, la clave y el secreto. La conexión se prueba antes de guardarse y muestra la dirección del webhook; ponla en el webhook de QSS.
+3. Las OT llegan a la lista; el coordinador **ofrece** las que quiera a una empresa externa. Nada sale automáticamente.
+4. El cron `/api/cron/qss-sync` (cada 15 minutos, requiere Vercel Pro como los demás) hace el barrido de respaldo y envía lo pendiente.
+Nota: según el plan de QSS, la API y los webhooks pueden requerir el plan Enterprise de QSS; si QSS rechaza la clave, la pestaña lo mostrará.

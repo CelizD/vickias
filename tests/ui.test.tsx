@@ -69,6 +69,13 @@ const api = vi.hoisted(() => {
     submitWorkReport: vi.fn(noop),
     reviewWork: vi.fn(noop),
     cancelWork: vi.fn(noop),
+    qssConnection: vi.fn((): Promise<Record<string, any> | null> => Promise.resolve(null)),
+    listQssOrders: vi.fn((): Promise<Array<Record<string, any>>> => Promise.resolve([])),
+    qssOutbox: vi.fn((): Promise<Array<Record<string, any>>> => Promise.resolve([])),
+    offerQssOrder: vi.fn(noop),
+    qssConnect: vi.fn(() => Promise.resolve('https://app.test/api/qss/webhook?c=abc')),
+    qssDisconnect: vi.fn(noop),
+    qssSyncNow: vi.fn(noop),
     billingOverview: vi.fn(() => Promise.resolve(overview())),
     listPlans: vi.fn(() => Promise.resolve([{ code: 'trial', name: 'Prueba', max_externals: 25, purchasable: false }, { code: 'growth', name: 'Growth', max_externals: 100, purchasable: true }])),
     startCheckout: vi.fn(() => Promise.resolve('about:blank#checkout')),
@@ -89,6 +96,9 @@ const company = { id: 'c1', name: 'Acme' }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  api.qssConnection.mockImplementation(() => Promise.resolve(null))
+  api.listQssOrders.mockImplementation(() => Promise.resolve([]))
+  api.qssOutbox.mockImplementation(() => Promise.resolve([]))
   api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow()]))
   api.billingOverview.mockImplementation(() => Promise.resolve(overviewFor({})))
 })
@@ -214,6 +224,68 @@ describe('trabajos', () => {
     expect((send as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(send)
     await waitFor(() => expect(api.submitWorkReport).toHaveBeenCalledWith({ requestId: 'w1', summary: 'Se cambió el sello y se probó', checklist: [true], signer: 'Luis Gerente', signature: 'data:image/png;base64,AAAA' }))
+  })
+})
+
+describe('integración con QSS', () => {
+  const connected = { id: 'c', base_url: 'https://qss.test', writeback: true, status: 'active', last_event_at: null, last_poll_at: null, last_error: null }
+  const qssOrder = (o: Record<string, unknown> = {}) => ({ id: 'q1', qss_order_id: 'wo-1', folio: 'OT-1', title: 'Cambiar rodamiento', order_type: 'corrective', priority: 'high', equipment_code: 'C1', equipment_name: 'Compresor', state: 'open', work_request_id: null, first_seen_at: '2026-12-13T10:00:00Z', ...o })
+
+  it('el administrador conecta QSS y recibe la dirección del webhook; la clave no se muestra en claro', async () => {
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'admin', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'QSS' }))
+    const key = await screen.findByPlaceholderText('qss_live_…')
+    expect((key as HTMLInputElement).type).toBe('password')
+    fireEvent.change(screen.getByPlaceholderText('https://qss.miempresa.com'), { target: { value: 'https://qss.test' } })
+    fireEvent.change(key, { target: { value: 'qss_live_abc1234567' } })
+    fireEvent.change(screen.getByPlaceholderText('whsec_…'), { target: { value: 'whsec_abc1234567' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Conectar' }))
+    await waitFor(() => expect(api.qssConnect).toHaveBeenCalledWith({ tenantId: 't', baseUrl: 'https://qss.test', apiKey: 'qss_live_abc1234567', webhookSecret: 'whsec_abc1234567', writeback: false }))
+    expect(((await screen.findByLabelText('Dirección del webhook')) as HTMLInputElement).value).toBe('https://app.test/api/qss/webhook?c=abc')
+  })
+
+  it('un coordinador no ve el formulario de conexión', async () => {
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'coordinator', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'QSS' }))
+    expect(await screen.findByText(/administrador aún no ha conectado/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Conectar' })).toBeNull()
+  })
+
+  it('el coordinador ofrece una OT abierta a una empresa externa; las cerradas u ofrecidas no tienen botón', async () => {
+    api.qssConnection.mockImplementation(() => Promise.resolve(connected))
+    api.listQssOrders.mockImplementation(() => Promise.resolve([qssOrder(), qssOrder({ id: 'q2', folio: 'OT-2', state: 'completed' }), qssOrder({ id: 'q3', folio: 'OT-3', work_request_id: 'w' })]))
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'coordinator', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'QSS' }))
+    const select = await screen.findByLabelText('Empresa para OT-1')
+    expect((screen.getByRole('button', { name: 'Ofrecer' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(select, { target: { value: 'c1' } })
+    expect(screen.getAllByRole('button', { name: 'Ofrecer' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Ofrecer' }))
+    await waitFor(() => expect(api.offerQssOrder).toHaveBeenCalledWith('q1', 'c1'))
+    expect(screen.getByText('Completada en QSS')).toBeTruthy()
+    expect(screen.getByText('Ofrecida a un externo')).toBeTruthy()
+  })
+
+  it('un lector ve las OT pero no puede ofrecerlas; solo el administrador sincroniza o desconecta', async () => {
+    api.qssConnection.mockImplementation(() => Promise.resolve(connected))
+    api.listQssOrders.mockImplementation(() => Promise.resolve([qssOrder()]))
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'viewer', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'QSS' }))
+    await screen.findByText('OT-1')
+    expect(screen.queryByRole('button', { name: 'Ofrecer' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sincronizar ahora' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Desconectar' })).toBeNull()
+  })
+
+  it('el administrador ve los errores de envío y puede sincronizar', async () => {
+    api.qssConnection.mockImplementation(() => Promise.resolve({ ...connected, status: 'error', last_error: 'QSS rechazó la clave (HTTP 401).' }))
+    api.qssOutbox.mockImplementation(() => Promise.resolve([{ id: 'o', action: 'complete', state: 'failed', attempts: 5, last_error: 'HTTP 500' }]))
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'admin', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'QSS' }))
+    expect(await screen.findByText(/QSS rechazó la clave/)).toBeTruthy()
+    expect(screen.getByText(/no se pudieron enviar a QSS: HTTP 500/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sincronizar ahora' }))
+    await waitFor(() => expect(api.qssSyncNow).toHaveBeenCalledWith('t'))
   })
 })
 
