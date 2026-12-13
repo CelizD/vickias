@@ -36,8 +36,8 @@ Sin esas variables la app solo muestra una pantalla de estado.
 ## Correo y tareas programadas
 - **Correo (Resend):** define `RESEND_API_KEY`, `MAIL_FROM` (dominio verificado en Resend) y `APP_URL` (https). Sin ellas la app
   funciona igual: el enlace de invitación se muestra para copiarlo y las notificaciones quedan solo dentro de la app.
-- **Tareas programadas** (`vercel.json`): `/api/cron/document-alerts` (diaria) y `/api/cron/send-notifications` (cada 15 minutos).
-  Ambas exigen `CRON_SECRET` (mínimo 16 caracteres). **Las tareas que corren más de una vez al día requieren plan Pro de Vercel**;
+- **Tareas programadas** (`vercel.json`): `/api/cron/document-alerts` (diaria) y `/api/cron/send-notifications` (diaria en `vercel.json`; cada ~10 min desde GitHub Actions, ver abajo).
+  Ambas exigen `CRON_SECRET` (mínimo 16 caracteres). **En Vercel Hobby solo se permiten crons diarios**: las tareas frecuentes las ejecuta `.github/workflows/cron.yml` (secretos `APP_URL` y `CRON_SECRET` en GitHub); con Pro puedes ponerlas en `vercel.json`;
   en el plan Hobby cambia `*/15 * * * *` por una frecuencia diaria (`0 14 * * *`) o el despliegue será rechazado.
 - `SUPABASE_SERVICE_ROLE_KEY` solo va en variables de entorno del servidor (Vercel), nunca en el navegador ni con prefijo `VITE_`.
 
@@ -57,14 +57,14 @@ Requisitos: `INTEGRATION_ENCRYPTION_KEY` (32 bytes en hexadecimal: `openssl rand
 1. En QSS → Integraciones crea una **clave API** (solo lectura basta para recibir OT; de **escritura** si quieres que QSS Communication avise el avance) y un **webhook** con los eventos «OT creada» y «OT completada» (copia su secreto `whsec_…`).
 2. En QSS Communication → pestaña **QSS** (administrador): pega la dirección de QSS, la clave y el secreto. La conexión se prueba antes de guardarse y muestra la dirección del webhook; ponla en el webhook de QSS.
 3. Las OT llegan a la lista; el coordinador **ofrece** las que quiera a una empresa externa. Nada sale automáticamente.
-4. El cron `/api/cron/qss-sync` (cada 15 minutos, requiere Vercel Pro como los demás) hace el barrido de respaldo y envía lo pendiente.
+4. El cron `/api/cron/qss-sync` (cada ~10 min desde GitHub Actions, o cada 15 min en `vercel.json` con Vercel Pro) hace el barrido de respaldo y envía lo pendiente.
 Nota: según el plan de QSS, la API y los webhooks pueden requerir el plan Enterprise de QSS; si QSS rechaza la clave, la pestaña lo mostrará.
 
 ## Sin conexión y push
 
 1. Genera claves VAPID: `npx web-push generate-vapid-keys`.
 2. Define `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (mailto: de contacto) y `VITE_VAPID_PUBLIC_KEY` (la misma pública).
-3. `/api/cron/send-push` corre cada minuto (requiere Vercel Pro); alternativa: un Database Webhook de Supabase (INSERT en `notifications`) que llame a ese endpoint con `Authorization: Bearer CRON_SECRET`.
+3. `/api/cron/send-push` corre cada minuto con Vercel Pro; en Hobby lo llama cada ~10 min `.github/workflows/cron.yml`; alternativa: un Database Webhook de Supabase (INSERT en `notifications`) que llame a ese endpoint con `Authorization: Bearer CRON_SECRET`.
 4. En iPhone el push solo funciona con la app instalada en pantalla de inicio.
 
 Sin las claves, la app funciona igual y el push queda desactivado. Pendiente de probar en dispositivos reales.

@@ -11,6 +11,23 @@ describe('configuración de despliegue', () => {
     expect(new Set(paths).size).toBe(paths.length)
     for (const p of paths) expect(existsSync(join(root, `${p}.ts`)), p).toBe(true)
   })
+  it('el plan Hobby de Vercel solo admite crons diarios: ninguno corre más de una vez al día', () => {
+    for (const c of vercel.crons as Array<{ path: string; schedule: string }>) {
+      const [min, hour, dom] = c.schedule.split(' ')
+      expect(/^\d+$/.test(min), `${c.path} minuto`).toBe(true)
+      expect(/^\d+$/.test(hour), `${c.path} hora`).toBe(true)
+      expect(dom === '*' || /^\d+$/.test(dom)).toBe(true)
+    }
+  })
+  it('las tareas frecuentes corren desde GitHub Actions y exigen el secreto', () => {
+    const wf = readFileSync(join(root, '.github/workflows/cron.yml'), 'utf8')
+    for (const task of ['send-notifications', 'qss-sync', 'send-push']) {
+      expect(wf).toContain(task)
+      expect(existsSync(join(root, `api/cron/${task}.ts`))).toBe(true)
+    }
+    expect(wf).toContain('secrets.CRON_SECRET')
+    expect(wf).not.toMatch(/CRON_SECRET\s*[:=]\s*['"]?[A-Za-z0-9]{16,}/) // nunca el valor en claro
+  })
   it('todas las funciones de cron exigen CRON_SECRET', () => {
     for (const c of vercel.crons as Array<{ path: string }>) {
       expect(readFileSync(join(root, `${c.path}.ts`), 'utf8'), c.path).toContain('isAuthorizedCron')

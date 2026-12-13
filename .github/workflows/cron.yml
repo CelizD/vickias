@@ -1,0 +1,35 @@
+name: Tareas frecuentes
+# Plan Hobby de Vercel: solo permite crons diarios. Este flujo llama cada ~10 min a las tareas que necesitan más frecuencia
+# (correos, sincronización con QSS y avisos push). Con Vercel Pro puedes borrarlo y usar los crons de docs/LAUNCH.md.
+# Requiere los secretos del repositorio APP_URL (https://tu-app.vercel.app) y CRON_SECRET. Sin ellos, no hace nada.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: tareas-frecuentes
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Llamar a las tareas
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "APP_URL o CRON_SECRET sin configurar: nada que hacer."
+            exit 0
+          fi
+          case "$APP_URL" in https://*) ;; *) echo "APP_URL debe empezar con https://"; exit 1 ;; esac
+          base="${APP_URL%/}"
+          failed=0
+          for task in send-notifications qss-sync send-push; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "$base/api/cron/$task" || echo 000)
+            echo "$task -> $code"
+            if [ "$code" != "200" ]; then failed=1; fi
+          done
+          exit $failed

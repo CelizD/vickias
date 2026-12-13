@@ -3,7 +3,7 @@
 ## Antes de salir (en orden)
 1. **Supabase:** crear proyecto, aplicar `supabase/migrations/*` en orden (CLI `supabase db push`). Activar *Point-in-Time Recovery* (plan Pro) o, como mínimo, copias diarias. Confirmar en *Auth → Providers* el correo y la confirmación de correo; en *Auth → URL* poner la URL pública.
 2. **Revisar RLS en el proyecto real:** correr `select tablename from pg_tables where schemaname='public' and not rowsecurity;` (debe salir vacío) y el *Security Advisor* de Supabase.
-3. **Vercel (plan Pro):** variables de `.env.example`; `CRON_SECRET` aleatorio (≥ 32 caracteres); `INTEGRATION_ENCRYPTION_KEY` con `openssl rand -hex 32` (guardarla fuera de Vercel también: si se pierde, hay que reconectar QSS en cada empresa).
+3. **Vercel (Pro recomendado; Hobby funciona con el flujo de GitHub Actions de `.github/workflows/cron.yml`):** variables de `.env.example`; `CRON_SECRET` aleatorio (≥ 32 caracteres); `INTEGRATION_ENCRYPTION_KEY` con `openssl rand -hex 32` (guardarla fuera de Vercel también: si se pierde, hay que reconectar QSS en cada empresa).
 4. **Stripe:** productos/precios finales, cargar sus IDs en la tabla `plans`, webhook a `/api/stripe-webhook`, probar con tarjeta de prueba y cancelación.
 5. **Resend:** dominio verificado (SPF, DKIM) y `MAIL_FROM` de ese dominio.
 6. **Push:** claves VAPID; probar en un Android y en un iPhone con la app instalada.

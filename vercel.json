@@ -73,15 +73,7 @@
     },
     {
       "path": "/api/cron/send-notifications",
-      "schedule": "*/15 * * * *"
-    },
-    {
-      "path": "/api/cron/qss-sync",
-      "schedule": "*/15 * * * *"
-    },
-    {
-      "path": "/api/cron/send-push",
-      "schedule": "* * * * *"
+      "schedule": "0 14 * * *"
     },
     {
       "path": "/api/cron/retention",
