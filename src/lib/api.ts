@@ -886,3 +886,29 @@ export async function listAccessEvents(tenantId: string): Promise<AccessEvent[]>
   fail(error)
   return data as AccessEvent[]
 }
+
+// ---------- Mi perfil ----------
+
+export type MyProfile = { id: string; email: string; fullName: string }
+
+export async function getMyProfile(): Promise<MyProfile> {
+  const { data: u, error: ue } = await db().auth.getUser()
+  fail(ue)
+  const id = u.user?.id
+  if (!id) throw new Error('No hay sesión.')
+  const { data, error } = await db().from('profiles').select('id, email, full_name').eq('id', id).maybeSingle()
+  fail(error)
+  return { id, email: (data?.email as string | undefined) ?? u.user?.email ?? '', fullName: (data?.full_name as string | undefined) ?? '' }
+}
+
+/** Solo cambia el nombre: la política RLS limita la edición a la propia fila. */
+export async function updateMyName(fullName: string): Promise<void> {
+  const name = fullName.trim()
+  if (name.length < 2 || name.length > 120) throw new Error('El nombre debe tener entre 2 y 120 caracteres.')
+  const { data: u, error: ue } = await db().auth.getUser()
+  fail(ue)
+  if (!u.user) throw new Error('No hay sesión.')
+  const { data, error } = await db().from('profiles').update({ full_name: name }).eq('id', u.user.id).select('id')
+  fail(error)
+  if (!data || data.length === 0) throw new Error('No se pudo guardar el perfil.')
+}
