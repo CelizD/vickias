@@ -81,7 +81,7 @@ function Detail({ tenantId, id, canManage, canWrite, onChange }: { tenantId: str
   const x = d.data
   if (!x) return <ErrorNote message={d.error} />
   return (
-    <div className="card">
+    <div className="card incident-detail">
       <ErrorNote message={d.error} />
       <p>{x.description || <span className="muted">Sin descripción.</span>}</p>
       <p className="muted">
@@ -104,7 +104,7 @@ function Detail({ tenantId, id, canManage, canWrite, onChange }: { tenantId: str
         <button className="btn" disabled={busy || !note.trim()} onClick={() => void run(() => addIncidentUpdate(id, note))}>Agregar nota</button>
       )}
       {canManage && (
-        <div>
+        <div className="actions">
           {x.status === 'open' && <button className="btn" disabled={busy} onClick={() => void run(() => setIncidentStatus(id, 'investigating', note))}>Pasar a investigación</button>}
           {x.status !== 'closed' && <button className="btn" disabled={busy} onClick={() => void run(() => setIncidentStatus(id, 'closed', note))}>Cerrar incidente</button>}
           {x.status === 'closed' && <button className="btn" disabled={busy} onClick={() => void run(() => setIncidentStatus(id, 'open', note))}>Reabrir</button>}
@@ -124,25 +124,27 @@ export function IncidentsPanel({ tenantId, canManage, canReport, companies }: { 
   const rows: IncidentRow[] = list.data ?? []
   return (
     <section>
-      <h2>Incidentes</h2>
+      <div className="row between">
+        <h2>Incidentes</h2>
+        {canReport && !reporting && <button className="btn" onClick={() => setReporting(true)}>Reportar incidente</button>}
+      </div>
       <ErrorNote message={list.error} />
-      <label className="inline">Estado:{' '}
+      <label className="inline filter">Estado:{' '}
         <select value={filter} onChange={(e) => setFilter(e.target.value as IncidentStatus | '')}>
           <option value="">Todos</option>
           {Object.entries(INCIDENT_STATUSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </label>
-      {canReport && !reporting && <button className="btn" onClick={() => setReporting(true)}>Reportar incidente</button>}
       {reporting && <ReportForm tenantId={tenantId} companies={companies} onDone={() => { setReporting(false); list.reload() }} />}
       {rows.length === 0 ? (
         <p className="muted">No hay incidentes registrados.</p>
       ) : (
         <ul className="list">
           {rows.map((r) => (
-            <li key={r.id}>
-              <span>
-                <button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{r.title}</button>{' '}
-                <span className="badge">{INCIDENT_SEVERITIES[r.severity]}</span>{' '}
+            <li key={r.id} className={`incident-item sev-${r.severity}${r.status === 'closed' ? ' is-closed' : ''}`}>
+              <span className="inc-main">
+                <button className="btn link" onClick={() => setOpen(open === r.id ? null : r.id)}>{r.title}</button>{' '}
+                <span className={`badge ${r.severity === 'high' || r.severity === 'critical' ? 'bad' : r.severity === 'medium' ? 'warn' : ''}`}>{INCIDENT_SEVERITIES[r.severity]}</span>{' '}
                 <span className="muted">{INCIDENT_STATUSES[r.status]} · {new Date(r.occurred_at).toLocaleDateString()}{r.company_name ? ` · ${r.company_name}` : ''}</span>
                 {open === r.id && <Detail tenantId={tenantId} id={r.id} canManage={canManage} canWrite={canManage || canReport} onChange={list.reload} />}
               </span>

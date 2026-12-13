@@ -50,7 +50,7 @@ const fixtures = {
   list_purchase_orders: [{ id: 'o1', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', contract_id: 'k1', contract_title: LONG, number: 'OC-000123', description: LONG, amount: 85000, currency: 'MXN', issued_on: day(-5), status: 'open' }],
   list_quotes: [{ id: 'q1', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', work_id: null, work_title: null, title: LONG, description: LONG, amount: 45000, currency: 'MXN', valid_until: day(10), status: 'submitted', decision_note: '', created_at: iso(-2) }],
   list_invoices: [{ id: 'i1', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', po_id: 'o1', po_number: 'OC-000123', quote_id: null, quote_title: null, number: 'F-2026-0001', amount: 45000, currency: 'MXN', issued_on: day(-20), due_on: day(-3), notes: LONG, status: 'approved', decision_note: '', paid_at: null, created_at: iso(-20) }],
-  list_incidents: [{ id: 'n1', title: LONG, kind: 'injury', severity: 'high', status: 'open', location: 'Planta norte', occurred_at: iso(-1), company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', reporter: 'Ana Pérez', created_at: iso(-1) }],
+  list_incidents: [{ id: 'n1', title: LONG, kind: 'injury', severity: 'high', status: 'open', location: 'Planta norte', occurred_at: iso(-1), company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', reporter: 'Ana Pérez', created_at: iso(-1) }, { id: 'n2', title: 'Derrame de aceite en almacén', kind: 'near_miss', severity: 'critical', status: 'investigating', location: 'Almacén', occurred_at: iso(-3), company_id: 'c1', company_name: 'Acme', reporter: 'Luis Gómez', created_at: iso(-3) }, { id: 'n3', title: 'Caída leve de escalera', kind: 'injury', severity: 'low', status: 'closed', location: '', occurred_at: iso(-12), company_id: 'c1', company_name: 'Acme', reporter: 'Marta Ruiz', created_at: iso(-12) }],
   rating_summary: [{ company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', ratings: 4, quality: 4.5, punctuality: 4, safety: 5, overall: 4.5 }],
   compliance_summary: [{ company_id: 'c1', total: 6, ok: 3, expiring: 1, expired: 1, missing: 1, pending: 0, rejected: 0, compliant: false }],
   work_requests: [
@@ -83,6 +83,7 @@ const fixtures = {
     { id: 'p3', full_name: 'Marta Ruiz', email: 'marta@norte.example' },
   ],
   invitations: [{ id: 'v1', kind: 'external', role: 'ext_technician', external_company_id: 'c1', email: 'nuevo.tecnico@norte.example', expires_at: iso(6), accepted_at: null, revoked_at: null }],
+  incident_detail: { id: 'n2', title: 'Derrame de aceite en almacén', kind: 'near_miss', severity: 'critical', status: 'investigating', location: 'Almacén', occurred_at: iso(-3), description: 'Se derramaron unos 20 litros de aceite hidráulico cerca de la zona de carga.', reporter: 'Luis Gómez', company_name: 'Acme', work_title: 'Mantenimiento de compresor 3', updates: [{ body: 'Se contuvo el derrame y se avisó a seguridad.', author: 'Luis Gómez', created_at: iso(-3) }, { body: 'Se inicia investigación de causa.', author: 'Demo', created_at: iso(-2) }] },
   my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
   tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],
@@ -183,6 +184,14 @@ for (const vp of VIEWPORTS) {
     await page.waitForTimeout(400)
     await page.screenshot({ path: join(OUT, `${vp.name}-externos-detalle.png`), fullPage: true })
     report(`${vp.name} externos-detalle`, await page.evaluate(overflowProbe))
+    for (const [tab, link, name] of [['Incidentes', 'Derrame de aceite en almacén', 'incidente-detalle']]) {
+      await page.click(`nav.tabs > button:text-is("${tab}")`)
+      await page.waitForTimeout(250)
+      await page.click(`button:has-text("${link}")`)
+      await page.waitForTimeout(400)
+      await page.screenshot({ path: join(OUT, `${vp.name}-${name}.png`), fullPage: true })
+      report(`${vp.name} ${name}`, await page.evaluate(overflowProbe))
+    }
     // Detalle de un trabajo y de una conversación
     for (const [tab, link, name] of [['Trabajos', 'Mantenimiento de compresor 3', 'trabajo-detalle'], ['Mensajes', 'Acceso a planta para el martes', 'mensajes-detalle']]) {
       await page.click(`nav.tabs > button:text-is("${tab}")`)

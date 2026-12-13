@@ -91,17 +91,18 @@ function ContractRowView({ tenantId, c, canManage, onChange }: { tenantId: strin
   const [end, setEnd] = useState(c.end_date)
   const act = useAction(() => { setRenewing(false); onChange() })
   const soon = c.status === 'active' && c.days_left <= 30
+  const tone = c.status !== 'active' ? 'ended' : c.days_left < 0 ? 'expired' : soon ? 'soon' : 'ok'
   return (
-    <li>
+    <li className={`contract-item ct-${tone}`}>
       <span>
         <strong>{c.title}</strong> <span className="muted">{c.company_name}{c.number ? ` · ${c.number}` : ''}</span>
         <div className="muted">
-          {c.start_date} → {c.end_date} · <span className={soon ? 'badge warn' : 'badge'}>{validityLabel(c)}</span>
+          {c.start_date} → {c.end_date} · <span className={c.days_left < 0 && c.status === 'active' ? 'badge bad' : soon ? 'badge warn' : 'badge'}>{validityLabel(c)}</span>
           {c.amount !== null && ` · ${money(c.amount, c.currency)}`}
           {` · ${c.orders} orden(es) por ${money(c.ordered_total, c.currency)}`}
         </div>
         {renewing && (
-          <div>
+          <div className="renew-box">
             <label>Nuevo fin <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
             <button className="btn" disabled={act.busy} onClick={() => void act.run(() => renewContract(c, end))}>Guardar renovación</button>
           </div>
@@ -110,7 +111,7 @@ function ContractRowView({ tenantId, c, canManage, onChange }: { tenantId: strin
         <ErrorNote message={act.error} />
       </span>
       {canManage && (
-        <span>
+        <span className="actions">
           {c.status === 'active' && !renewing && <button className="btn" onClick={() => setRenewing(true)}>Renovar</button>}
           {c.status === 'active'
             ? <button className="btn" disabled={act.busy} onClick={() => void act.run(() => setContractStatus(c.id, 'terminated'))}>Terminar</button>
@@ -149,14 +150,14 @@ export function ContractsPanel({ tenantId, canManage, companies }: { tenantId: s
       {(orders.data ?? []).length === 0 ? <p className="muted">No hay órdenes de compra.</p> : (
         <ul className="list">
           {(orders.data ?? []).map((o) => (
-            <li key={o.id}>
+            <li key={o.id} className={`po-item po-${o.status}`}>
               <span>
                 <strong>{o.number}</strong> <span className="muted">{o.company_name}{o.contract_title ? ` · ${o.contract_title}` : ''} · {o.issued_on}</span>
                 {o.description ? <div>{o.description}</div> : null}
                 <Attachments tenantId={tenantId} type="purchase_order" entityId={o.id} canAdd={canManage} />
               </span>
-              <span>
-                {money(o.amount, o.currency)} <span className="badge">{PO_STATUS_LABEL[o.status]}</span>
+              <span className="actions po-side">
+                <b className="amount">{money(o.amount, o.currency)}</b> <span className={`badge ${o.status === 'fulfilled' ? 'ok' : o.status === 'cancelled' ? 'bad' : ''}`}>{PO_STATUS_LABEL[o.status]}</span>
                 {canManage && o.status === 'open' && (
                   <>
                     {' '}<button className="btn" disabled={orderAct.busy} onClick={() => void orderAct.run(() => setPurchaseOrderStatus(o.id, 'fulfilled'))}>Marcar cumplida</button>

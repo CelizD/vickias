@@ -352,3 +352,36 @@ legend { font-weight: 650; padding: 0 0.4rem; }
 .person .who-block { width: 100%; justify-self: stretch; }
 .cards .invite-block .btn:not(.ghost):not(.link), .cards .twofa .btn:not(.ghost):not(.link) { background: var(--brand); color: #fff; padding: 0.55rem 0.95rem; font-size: 1rem; }
 .cards .invite-block .btn:not(.ghost):not(.link):hover:not(:disabled) { background: var(--brand-dark); }
+
+/* ================= Incidentes y contratos ================= */
+.filter { display: flex; align-items: center; gap: 0.6rem; max-width: 22rem; margin: 0.25rem 0 0.75rem; }
+.filter select { flex: 1; }
+.incident-item { border-left: 4px solid #c9cfdf; }
+.incident-item.sev-medium { border-left-color: #e0a800; }
+.incident-item.sev-high { border-left-color: #e4572e; }
+.incident-item.sev-critical { border-left-color: #b3261e; background: #fffafa; }
+.incident-item.is-closed { opacity: 0.75; border-left-color: #2e9e57; }
+.incident-item > .inc-main { flex: 1 1 100%; display: block; }
+.incident-item .btn.link { font-size: 1rem; text-align: left; }
+.incident-item .btn.link:hover { text-decoration: underline; }
+.incident-detail { margin-top: 0.75rem; display: grid; gap: 0.7rem; box-shadow: none; background: #fbfcff; }
+.incident-detail > * { margin: 0; }
+.incident-detail h4 { margin: 0.3rem 0 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: #6a7390; }
+.incident-detail .list li { background: #fff; }
+.incident-detail .btn { justify-self: start; }
+.incident-detail .actions { padding-top: 0.5rem; border-top: 1px solid #edf0f7; }
+
+.contract-item { border-left: 4px solid #2e9e57; }
+.contract-item.ct-soon { border-left-color: #e0a800; }
+.contract-item.ct-expired { border-left-color: #b3261e; background: #fffafa; }
+.contract-item.ct-ended { border-left-color: #b8bfd0; opacity: 0.8; }
+.contract-item > span:first-child { display: grid; gap: 0.25rem; }
+.contract-item > .actions, .po-item > .actions { align-self: flex-start; justify-content: flex-end; }
+.renew-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; padding: 0.7rem; background: #f7f9fe; border: 1px solid var(--line); border-radius: 10px; }
+.renew-box .btn { padding: 0.5rem 0.9rem; }
+.po-item { border-left: 4px solid #2b59c3; }
+.po-item.po-fulfilled { border-left-color: #2e9e57; }
+.po-item.po-cancelled { border-left-color: #b8bfd0; opacity: 0.75; }
+.po-item > span:first-child { display: grid; gap: 0.2rem; }
+.amount { font-size: 1.05rem; font-variant-numeric: tabular-nums; margin-right: 0.3rem; }
+@media (max-width: 767px) { .contract-item > .actions, .po-item > .actions { justify-content: flex-start; } }
