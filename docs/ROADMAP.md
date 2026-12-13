@@ -86,3 +86,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Comunicados y Documentos: tarjetas por importancia, texto legible, barra de avance de cumplimiento.
 - [x] Externos y Equipo: círculo con inicial, personas en filas con acciones agrupadas, bloque de invitación y tarjeta de verificación en dos pasos.
 - [x] Incidentes y Contratos: color por gravedad y vigencia, detalle de incidente en tarjeta, acciones agrupadas.
+- [x] Identidad QSS: logotipo de QSS Communication, tipografía Inter, paleta azul QSS con acento naranja, barra superior clara, botones en píldora e inicio de sesión como el de QSS; íconos de la app con el logotipo.

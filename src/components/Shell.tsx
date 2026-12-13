@@ -5,6 +5,7 @@ import { ProfilePanel } from './ProfilePanel'
 import { useAuth } from '../lib/auth'
 import { WelcomeGuide, useGuide, type GuideKind } from './WelcomeGuide'
 import { LegalLinks } from './LegalLinks'
+import { BrandLogo } from './BrandLogo'
 
 export function Shell({ title, subtitle, right, guide, children }: { title: string; subtitle?: string; right?: ReactNode; guide?: GuideKind; children: ReactNode }) {
   const { session, signOut } = useAuth()
@@ -33,7 +34,7 @@ export function Shell({ title, subtitle, right, guide, children }: { title: stri
     <div className="shell">
       <header className="topbar">
         <div>
-          <strong>QSS Communication</strong>
+          <BrandLogo height={44} />
           {subtitle ? <span className="muted"> · {subtitle}</span> : null}
         </div>
         <div className="topbar-right">
