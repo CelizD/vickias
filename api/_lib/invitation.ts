@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { invitationEmail, type EmailContent } from './templates'
+import { invitationEmail, type EmailContent } from './templates.js'
 
 export const hashToken = (token: string) => createHash('sha256').update(token, 'utf8').digest('hex')
 

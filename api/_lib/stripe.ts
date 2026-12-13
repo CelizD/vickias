@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import Stripe from 'stripe'
-import type { CheckoutDeps } from './billing'
-import { resolveAppUrl } from './mail'
+import type { CheckoutDeps } from './billing.js'
+import { resolveAppUrl } from './mail.js'
 
 export function adminClient() {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL

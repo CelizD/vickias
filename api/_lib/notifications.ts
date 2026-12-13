@@ -1,4 +1,4 @@
-import { digestEmail } from './templates'
+import { digestEmail } from './templates.js'
 
 export interface PendingRow {
   id: string

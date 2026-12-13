@@ -1,10 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { encryptSecret } from '../_lib/crypto'
-import { pollConnections, validateBaseUrl } from '../_lib/qss'
-import { encryptionKey, qssClient, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime'
-import { resolveAppUrl } from '../_lib/mail'
-import { adminClient } from '../_lib/stripe'
-import { allow, clientIp, LIMITS } from '../_lib/rateLimit'
+import { encryptSecret } from '../_lib/crypto.js'
+import { pollConnections, validateBaseUrl } from '../_lib/qss.js'
+import { encryptionKey, qssClient, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime.js'
+import { resolveAppUrl } from '../_lib/mail.js'
+import { adminClient } from '../_lib/stripe.js'
+import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
 
 /** POST: conecta (o reconecta) QSS. DELETE: desconecta. Solo administradores de la empresa. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

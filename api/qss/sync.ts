@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { pollConnections, processOutbox } from '../_lib/qss'
-import { encryptionKey, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime'
-import { adminClient } from '../_lib/stripe'
+import { pollConnections, processOutbox } from '../_lib/qss.js'
+import { encryptionKey, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime.js'
+import { adminClient } from '../_lib/stripe.js'
 
 /** "Sincronizar ahora": barrido de respaldo y envío de pendientes de esa empresa. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

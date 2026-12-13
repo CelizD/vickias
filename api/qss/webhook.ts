@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { adminClient } from '../_lib/stripe'
-import { handleWebhook } from '../_lib/qss'
-import { encryptionKey, webhookDeps } from '../_lib/qssRuntime'
-import { allow, clientIp, LIMITS } from '../_lib/rateLimit'
+import { adminClient } from '../_lib/stripe.js'
+import { handleWebhook } from '../_lib/qss.js'
+import { encryptionKey, webhookDeps } from '../_lib/qssRuntime.js'
+import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
 
 // La firma se calcula sobre los bytes exactos del cuerpo.
 export const config = { api: { bodyParser: false } }

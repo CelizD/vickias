@@ -11,7 +11,23 @@ function functionFiles(dir: string): string[] {
   )
 }
 
+function allTs(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? allTs(join(dir, e.name)) : e.name.endsWith('.ts') ? [join(dir, e.name)] : [],
+  )
+}
+
 describe('configuración de despliegue', () => {
+  it('los imports relativos de api/ llevan .js (con "type": "module" Node falla sin la extensión y la función da 500)', () => {
+    const bad: string[] = []
+    for (const f of allTs(join(root, 'api'))) {
+      for (const m of readFileSync(f, 'utf8').matchAll(/from '(\.{1,2}\/[^']*)'/g)) {
+        if (!m[1].endsWith('.js')) bad.push(`${f}: ${m[1]}`)
+      }
+    }
+    expect(bad).toEqual([])
+  })
+
   it('no pasa de 12 funciones (límite del plan Hobby de Vercel)', () => {
     const files = functionFiles(join(root, 'api'))
     expect(files.length, files.join('\n')).toBeLessThanOrEqual(12)

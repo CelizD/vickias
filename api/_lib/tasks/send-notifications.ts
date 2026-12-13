@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { isAuthorizedCron } from '../cron'
-import { createMailer, resolveAppUrl } from '../mail'
-import { MAX_ATTEMPTS, sendDigests, type PendingRow } from '../notifications'
+import { isAuthorizedCron } from '../cron.js'
+import { createMailer, resolveAppUrl } from '../mail.js'
+import { MAX_ATTEMPTS, sendDigests, type PendingRow } from '../notifications.js'
 
 /** Cron: envía por correo las notificaciones pendientes, agrupadas por persona. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

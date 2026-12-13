@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { startCheckout } from '../_lib/billing'
-import { adminClient, checkoutDeps, stripeClient } from '../_lib/stripe'
-import { allow, clientIp, LIMITS } from '../_lib/rateLimit'
+import { startCheckout } from '../_lib/billing.js'
+import { adminClient, checkoutDeps, stripeClient } from '../_lib/stripe.js'
+import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')

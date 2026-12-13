@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { isAuthorizedCron } from '../cron'
+import { isAuthorizedCron } from '../cron.js'
 
 /** Cron diario: genera avisos de vencimiento de documentos (30, 15 y 7 días, y vencidos). Es idempotente. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

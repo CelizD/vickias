@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { parseKey } from './_lib/crypto'
-import { resolveAppUrl } from './_lib/mail'
+import { parseKey } from './_lib/crypto.js'
+import { resolveAppUrl } from './_lib/mail.js'
 
 /** Verificación de salud para el despliegue. No expone secretos, solo si están definidos. */
 export default function handler(_req: VercelRequest, res: VercelResponse) {

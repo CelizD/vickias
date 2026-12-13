@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import webpush from 'web-push'
-import { isAuthorizedCron } from '../cron'
-import { processPush, type PushRow } from '../push'
-import { adminClient } from '../stripe'
+import { isAuthorizedCron } from '../cron.js'
+import { processPush, type PushRow } from '../push.js'
+import { adminClient } from '../stripe.js'
 
 /** Cada minuto (o por un Database Webhook de Supabase al insertar en `notifications`): envía los avisos push pendientes. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

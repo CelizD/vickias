@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import documentAlerts from '../_lib/tasks/document-alerts'
-import qssSync from '../_lib/tasks/qss-sync'
-import retention from '../_lib/tasks/retention'
-import sendNotifications from '../_lib/tasks/send-notifications'
-import sendPush from '../_lib/tasks/send-push'
+import documentAlerts from '../_lib/tasks/document-alerts.js'
+import qssSync from '../_lib/tasks/qss-sync.js'
+import retention from '../_lib/tasks/retention.js'
+import sendNotifications from '../_lib/tasks/send-notifications.js'
+import sendPush from '../_lib/tasks/send-push.js'
 
 type Task = (req: VercelRequest, res: VercelResponse) => Promise<void> | void
 

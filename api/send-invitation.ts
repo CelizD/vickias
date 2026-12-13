@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { sendInvitationEmail, type InvitationRecord } from './_lib/invitation'
-import { createMailer, resolveAppUrl } from './_lib/mail'
-import { allow, clientIp, LIMITS } from './_lib/rateLimit'
+import { sendInvitationEmail, type InvitationRecord } from './_lib/invitation.js'
+import { createMailer, resolveAppUrl } from './_lib/mail.js'
+import { allow, clientIp, LIMITS } from './_lib/rateLimit.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')

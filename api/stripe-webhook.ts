@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import type Stripe from 'stripe'
-import { eventToChange } from './_lib/billing'
-import { adminClient, stripeClient } from './_lib/stripe'
+import { eventToChange } from './_lib/billing.js'
+import { adminClient, stripeClient } from './_lib/stripe.js'
 
 // La firma de Stripe se calcula sobre los bytes exactos: hay que leer el cuerpo sin que Vercel lo interprete.
 export const config = { api: { bodyParser: false } }

@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { decryptSecret, parseKey } from './crypto'
-import { QssClient, type SyncDeps, type WebhookDeps } from './qss'
+import { decryptSecret, parseKey } from './crypto.js'
+import { QssClient, type SyncDeps, type WebhookDeps } from './qss.js'
 
 type Admin = SupabaseClient
 
