@@ -57,12 +57,17 @@ export function eventToChange(event: StripeLikeEvent, planByPrice: Record<string
       const item = o.items?.data?.[0]
       const patch: Record<string, unknown> = {}
       const status = event.type.endsWith('deleted') ? 'canceled' : mapStripeStatus(o.status)
-      if (status) patch.status = status
+      if (!status) return null
+      patch.status = status
       const price = item?.price?.id
       const plan = typeof price === 'string' ? planByPrice[price] : undefined
       if (plan && status !== 'canceled') patch.plan_code = plan
-      const end = iso(o.current_period_end ?? item?.current_period_end)
-      if (end) patch.current_period_end = end
+      if (o.status === 'incomplete_expired') {
+        patch.current_period_end = null
+      } else {
+        const end = iso(o.current_period_end ?? item?.current_period_end)
+        if (end) patch.current_period_end = end
+      }
       if (typeof o.cancel_at_period_end === 'boolean') patch.cancel_at_period_end = o.cancel_at_period_end
       if (!Object.keys(patch).length) return null
       return { ...base, tenantId: tenantFrom(o), customer: id(o.customer), subscription: id(o.id), patch }
@@ -117,6 +122,7 @@ export async function startCheckout(deps: CheckoutDeps, authHeader: string | und
   if (!plan || !plan.purchasable || !plan.stripe_price_id) return { status: 400, body: { error: 'Ese plan no está disponible para contratar' } }
   const sub = await deps.getSubscription(auth.tenantId)
   if (!sub) return { status: 404, body: { error: 'Empresa no encontrada' } }
+  if (sub.status === 'suspended') return { status: 403, body: { error: 'La cuenta está suspendida. Contacta a soporte antes de contratar.' } }
   // Ya paga: cambiar de plan o método se hace en el portal, para no cobrar dos veces.
   if (sub.stripe_subscription_id && sub.status !== 'canceled') return { status: 409, body: { error: 'Ya tienes una suscripción; adminístrala desde el portal de facturación', portal: true } }
 

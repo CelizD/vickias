@@ -1,11 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-/** Dirección del cliente tras el proxy de Vercel (primer valor de x-forwarded-for). */
+const firstHeader = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim()
+
+/** Dirección del cliente tras el proxy de Vercel (prioriza cabeceras fijadas por la plataforma). */
 export function clientIp(headers: Record<string, string | string[] | undefined>): string {
-  const raw = headers['x-forwarded-for']
-  const first = (Array.isArray(raw) ? raw[0] : raw)?.split(',')[0]?.trim()
-  const real = headers['x-real-ip']
-  const value = first || (Array.isArray(real) ? real[0] : real) || 'unknown'
+  const value = firstHeader(headers['x-vercel-forwarded-for']) || firstHeader(headers['x-real-ip']) || firstHeader(headers['x-forwarded-for']) || 'unknown'
   return value.slice(0, 64)
 }
 

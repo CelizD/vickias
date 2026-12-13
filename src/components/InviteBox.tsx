@@ -81,7 +81,7 @@ export function InviteBox({ tenantId, tenantName, kind, companyId, roles, onCrea
             <button
               className="btn ghost"
               onClick={() => {
-                void navigator.clipboard.writeText(link).then(() => setCopied(true))
+                void navigator.clipboard.writeText(link).then(() => setCopied(true)).catch(() => undefined)
               }}
             >
               {copied ? 'Copiado' : 'Copiar enlace'}

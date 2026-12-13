@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { consumeOpenParam, consumeVerifyParam } from '../lib/pwa'
+import { consumeBillingParam, consumeOpenParam, consumeVerifyParam } from '../lib/pwa'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { BillingPanel, PlanBanner } from '../components/BillingPanel'
 import { DocumentsPanel } from '../components/DocumentsPanel'
@@ -53,7 +53,9 @@ const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcement
 export function PanelPage({ memberships }: { memberships: TenantMembership[] }) {
   const [index, setIndex] = useState(0)
   const [verifyCode] = useState(() => consumeVerifyParam())
+  const [justPaid] = useState(() => consumeBillingParam() === 'success')
   const [tab, setTab] = useState<Tab>(() => {
+    if (justPaid) return 'plan'
     if (verifyCode) return 'seguridad'
     const t = consumeOpenParam(['messages', 'announcements', 'documents', 'work'] as const)
     return t ? FROM_TARGET[t] : 'externos'
@@ -119,7 +121,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       )}
       {tab === 'equipo' && <TeamPanel key={current.tenant.id} tenant={current.tenant} isAdmin={current.role === 'admin'} />}
       {tab === 'qss' && <QssPanel key={current.tenant.id} tenantId={current.tenant.id} isAdmin={current.role === 'admin'} canOffer={canManage} companies={list} />}
-      {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} />}
+      {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} justPaid={justPaid} />}
       </section>
     </Shell>
   )

@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '../http-types.js'
 import { isAuthorizedCron } from '../cron.js'
 import { createMailer, resolveAppUrl } from '../mail.js'
-import { MAX_ATTEMPTS, sendDigests, type PendingRow } from '../notifications.js'
+import { sendDigests, type PendingRow } from '../notifications.js'
 
 /** Cron: envía por correo las notificaciones pendientes, agrupadas por persona. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -25,41 +25,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
 
-  // Lo que la persona ya leyó dentro de la app no necesita correo.
-  await admin.from('notifications').update({ email_state: 'skipped' }).eq('email_state', 'pending').not('read_at', 'is', null)
-
   try {
     const result = await sendDigests({
       appUrl,
       async fetchPending() {
-        // Se espera 1 minuto para agrupar ráfagas en un solo correo.
-        const cutoff = new Date(Date.now() - 60_000).toISOString()
-        const { data, error } = await admin
-          .from('notifications')
-          .select('id, user_id, title, body, email_attempts')
-          .eq('email_state', 'pending')
-          .is('read_at', null)
-          .lt('email_attempts', MAX_ATTEMPTS)
-          .lt('created_at', cutoff)
-          .order('created_at')
-          .limit(500)
+        const { data, error } = await admin.rpc('email_notifications_claim', { p_limit: 500 })
         if (error) throw new Error(error.message)
         return (data ?? []) as PendingRow[]
       },
       async recipients(userIds) {
-        const { data } = await admin.from('profiles').select('id, email, full_name').in('id', userIds)
-        return new Map((data ?? []).map((p) => [p.id as string, { email: p.email as string, name: (p.full_name as string) ?? '' }]))
+        const out = new Map<string, { email: string; name: string }>()
+        for (let i = 0; i < userIds.length; i += 100) {
+          const { data, error } = await admin.from('profiles').select('id, email, full_name').in('id', userIds.slice(i, i + 100))
+          if (error) throw new Error(error.message)
+          for (const p of data ?? []) out.set(p.id as string, { email: p.email as string, name: (p.full_name as string) ?? '' })
+        }
+        return out
       },
       send: (to, email) => mailer.send({ to, ...email }),
       async markSent(ids) {
-        await admin.from('notifications').update({ email_state: 'sent', emailed_at: new Date().toISOString() }).in('id', ids)
+        for (let i = 0; i < ids.length; i += 100) {
+          const { error } = await admin
+            .from('notifications')
+            .update({ email_state: 'sent', emailed_at: new Date().toISOString(), email_claimed_at: null })
+            .in('id', ids.slice(i, i + 100))
+          if (error) throw new Error(error.message)
+        }
       },
       async markSkipped(ids) {
-        await admin.from('notifications').update({ email_state: 'skipped' }).in('id', ids)
+        for (let i = 0; i < ids.length; i += 100) {
+          const { error } = await admin
+            .from('notifications')
+            .update({ email_state: 'skipped', email_claimed_at: null })
+            .in('id', ids.slice(i, i + 100))
+          if (error) throw new Error(error.message)
+        }
       },
       async markFailed(rows) {
         for (const r of rows) {
-          await admin.from('notifications').update({ email_attempts: r.attempts, email_state: r.final ? 'failed' : 'pending' }).eq('id', r.id)
+          const { error } = await admin
+            .from('notifications')
+            .update({ email_attempts: r.attempts, email_state: r.final ? 'failed' : 'pending', email_claimed_at: null })
+            .eq('id', r.id)
+          if (error) throw new Error(error.message)
         }
       },
     })

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect } from 'react'
+import { Suspense, lazy, useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ErrorNote } from './components/Shell'
 import { MFA_REQUIRED_EVENT, getMfaState, loadContext } from './lib/api'
@@ -17,19 +17,23 @@ const PanelPage = lazy(() => import('./pages/PanelPage').then((m) => ({ default:
 const PortalPage = lazy(() => import('./pages/PortalPage').then((m) => ({ default: m.PortalPage })))
 import { StatusPage } from './pages/StatusPage'
 
-/** Decide a dónde va cada persona según sus membresías. */
-function Home() {
-  const { session, loading, recovering } = useAuth()
-  const userId = session?.user.id
-  // El servidor decide si hace falta el código de 2FA; si no se puede consultar (migración pendiente) se sigue sin pantalla.
-  const mfa = useAsync(() => (userId ? getMfaState().catch(() => null) : Promise.resolve(null)), [userId])
-  const mfaBlocked = Boolean(mfa.data && !mfa.data.ok)
-  const ctx = useAsync(() => (userId && !mfa.loading && !mfaBlocked ? loadContext(userId) : Promise.resolve(null)), [userId, mfa.loading, mfaBlocked])
+const isMissingMfaRpc = (e: unknown): boolean =>
+  /my_mfa_state.*does not exist|could not find the function.*my_mfa_state/i.test(e instanceof Error ? e.message : String(e))
 
-  useEffect(() => {
-    document.title = 'QSS Communication'
-  }, [])
-  // Si el servidor pide el código a mitad de sesión (por ejemplo, la empresa lo acaba de exigir), se vuelve a consultar.
+/** Exige verificación 2FA en cualquier ruta con sesión (fail-closed ante errores de red o servidor). */
+function MfaBarrier({ children }: { children: ReactNode }) {
+  const { session, loading } = useAuth()
+  const userId = session?.user.id
+  const mfa = useAsync(
+    () =>
+      userId
+        ? getMfaState().catch((e) => {
+            if (isMissingMfaRpc(e)) return null
+            throw e
+          })
+        : Promise.resolve(null),
+    [userId],
+  )
   const reloadMfa = mfa.reload
   useEffect(() => {
     window.addEventListener(MFA_REQUIRED_EVENT, reloadMfa)
@@ -37,9 +41,34 @@ function Home() {
   }, [reloadMfa])
 
   if (loading) return <main className="center">Cargando…</main>
-  if (!session) return <LoginPage />
+  if (!session) return <>{children}</>
   if (mfa.loading && !mfa.data) return <main className="center">Cargando…</main>
-  if (mfa.data && !mfa.data.ok) return <MfaGate state={mfa.data} onDone={() => { mfa.reload(); ctx.reload() }} />
+  if (mfa.error) {
+    return (
+      <main className="center">
+        <div className="card">
+          <ErrorNote message={mfa.error} />
+          <button className="btn" onClick={mfa.reload}>Reintentar</button>
+        </div>
+      </main>
+    )
+  }
+  if (mfa.data && !mfa.data.ok) return <MfaGate state={mfa.data} onDone={mfa.reload} />
+  return <>{children}</>
+}
+
+/** Decide a dónde va cada persona según sus membresías. */
+function Home() {
+  const { session, loading, recovering } = useAuth()
+  const userId = session?.user.id
+  const ctx = useAsync(() => (userId ? loadContext(userId) : Promise.resolve(null)), [userId])
+
+  useEffect(() => {
+    document.title = 'QSS Communication'
+  }, [])
+
+  if (loading) return <main className="center">Cargando…</main>
+  if (!session) return <LoginPage />
   // Viene del enlace de recuperación: primero elige la nueva contraseña (después del código de 2FA si lo tiene).
   if (recovering) return <RecoveryPage />
   if (ctx.loading && !ctx.data) return <main className="center">Cargando…</main>
@@ -63,11 +92,11 @@ export function App() {
     <AuthProvider>
       <Suspense fallback={<main className="center">Cargando…</main>}>
       <Routes>
-        <Route path="/invitar/:token" element={<AcceptInvitePage />} />
+        <Route path="/invitar/:token" element={<MfaBarrier><AcceptInvitePage /></MfaBarrier>} />
         <Route path="/privacidad" element={<LegalPage kind="privacy" />} />
         <Route path="/terminos" element={<LegalPage kind="terms" />} />
-        <Route path="/operador" element={<OperatorPage />} />
-        <Route path="/" element={<Home />} />
+        <Route path="/operador" element={<MfaBarrier><OperatorPage /></MfaBarrier>} />
+        <Route path="/" element={<MfaBarrier><Home /></MfaBarrier>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       </Suspense>

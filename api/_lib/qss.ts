@@ -22,28 +22,78 @@ export function verifySignature(rawBody: string, header: string | undefined, sec
 // ---------------------------------------------------------------------------
 // Protección contra SSRF: solo https hacia direcciones públicas.
 // ---------------------------------------------------------------------------
+function isBlockedIpv4(a: number, b: number, c: number): boolean {
+  return (
+    a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) || (a === 192 && b === 0 && c === 0) || (a === 100 && b >= 64 && b <= 127) ||
+    (a === 198 && (b === 18 || b === 19)) || a >= 224
+  )
+}
+
+function parseIpv6(ip: string): Uint8Array | null {
+  let norm = ip.toLowerCase()
+  const lastColon = norm.lastIndexOf(':')
+  if (lastColon !== -1 && norm.slice(lastColon + 1).includes('.')) {
+    const v4 = norm.slice(lastColon + 1).split('.').map(Number)
+    if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null
+    const hi = ((v4[0] << 8) | v4[1]).toString(16)
+    const lo = ((v4[2] << 8) | v4[3]).toString(16)
+    norm = `${norm.slice(0, lastColon)}:${hi}:${lo}`
+  }
+  const halves = norm.split('::')
+  if (halves.length > 2) return null
+  const left = halves[0] ? halves[0].split(':') : []
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = 8 - (left.length + right.length)
+  if ((halves.length === 1 && missing !== 0) || (halves.length === 2 && missing < 0)) return null
+  const groups = [...left, ...Array<string>(missing).fill('0'), ...right]
+  if (groups.length !== 8) return null
+  const out = new Uint8Array(16)
+  for (let i = 0; i < 8; i++) {
+    if (!/^[0-9a-f]{1,4}$/.test(groups[i])) return null
+    const val = parseInt(groups[i], 16)
+    out[i * 2] = val >> 8
+    out[i * 2 + 1] = val & 0xff
+  }
+  return out
+}
+
+const isZeroSlice = (b: Uint8Array, start: number, end: number): boolean => {
+  for (let i = start; i < end; i++) if (b[i] !== 0) return false
+  return true
+}
+
 export function isBlockedIp(ip: string): boolean {
   const v = net.isIP(ip)
   if (v === 4) {
     const [a, b, c] = ip.split('.').map(Number)
-    return (
-      a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 192 && b === 0 && c === 0) || (a === 100 && b >= 64 && b <= 127) ||
-      (a === 198 && (b === 18 || b === 19)) || a >= 224
-    )
+    return isBlockedIpv4(a, b, c)
   }
   if (v === 6) {
-    const h = ip.toLowerCase()
-    if (h === '::' || h === '::1') return true
-    const mapped = /^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(h)
-    if (mapped) {
-      if (mapped[1]) return isBlockedIp(mapped[1])
-      const hi = parseInt(mapped[2], 16)
-      const lo = parseInt(mapped[3], 16)
-      return isBlockedIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`)
+    const b = parseIpv6(ip)
+    if (!b) return true
+    // ::/128 (unspecified), ::1/128 (loopback), ::/96 (IPv4-compatible)
+    if (isZeroSlice(b, 0, 12)) return true
+    // ::ffff:0:0/96 (IPv4-mapped)
+    if (isZeroSlice(b, 0, 10) && b[10] === 0xff && b[11] === 0xff) return isBlockedIpv4(b[12], b[13], b[14])
+    // ::ffff:0:0:0/96 (IPv4-translated)
+    if (isZeroSlice(b, 0, 8) && b[8] === 0xff && b[9] === 0xff && b[10] === 0 && b[11] === 0) return true
+    // 64:ff9b::/96 y 64:ff9b:1::/48 (NAT64)
+    if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) {
+      if (isZeroSlice(b, 4, 12) || (b[4] === 0x00 && b[5] === 0x01)) return true
     }
-    const first = parseInt(h.split(':')[0] || '0', 16)
-    return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00
+    // 100::/64 (discard)
+    if (b[0] === 0x01 && b[1] === 0x00 && isZeroSlice(b, 2, 8)) return true
+    // 2001::/32 (Teredo), 2001:2::/48 (benchmark), 2001:db8::/32 (documentación)
+    if (b[0] === 0x20 && b[1] === 0x01) {
+      if (b[2] === 0x00 && b[3] === 0x00) return true
+      if (b[2] === 0x00 && b[3] === 0x02 && b[4] === 0x00 && b[5] === 0x00) return true
+      if (b[2] === 0x0d && b[3] === 0xb8) return true
+    }
+    // 2002::/16 (6to4)
+    if (b[0] === 0x20 && b[1] === 0x02) return true
+    // fc00::/7 (ULA), fe80::/10 (link-local), fec0::/10 (site-local), ff00::/8 (multicast)
+    return (b[0] & 0xfe) === 0xfc || (b[0] === 0xfe && (b[1] & 0xc0) === 0x80) || (b[0] === 0xfe && (b[1] & 0xc0) === 0xc0) || b[0] === 0xff
   }
   return true // no es una IP válida
 }
@@ -90,14 +140,48 @@ export interface QssOrderRecord {
   completedAt: string | null
 }
 
+export interface QssResponseLike {
+  ok: boolean
+  status: number
+  text(): Promise<string>
+  body?: ReadableStream<Uint8Array> | null
+}
+
 export interface QssClientDeps {
-  fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string; redirect: 'error'; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>
+  fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string; redirect: 'error'; signal: AbortSignal }) => Promise<QssResponseLike>
   resolve: Resolver
   timeoutMs?: number
 }
 
 const MAX_BODY = 2_000_000
 const str = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, max) : '')
+
+async function readBoundedText(res: QssResponseLike, maxBytes: number): Promise<string> {
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value) continue
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => undefined)
+          throw new Error('QSS devolvió una respuesta demasiado grande.')
+        }
+        chunks.push(value)
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    return Buffer.concat(chunks).toString('utf8')
+  }
+  const text = await res.text()
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) throw new Error('QSS devolvió una respuesta demasiado grande.')
+  return text
+}
 
 export function normalizeOrders(payload: unknown, limit = 500): QssOrderRecord[] {
   const arr = Array.isArray(payload) ? payload : Array.isArray((payload as any)?.items) ? (payload as any).items : Array.isArray((payload as any)?.data) ? (payload as any).data : []
@@ -134,7 +218,7 @@ export class QssClient {
       })
       if (res.status === 401 || res.status === 403) throw new Error(`QSS rechazó la clave (HTTP ${res.status}). Revisa que sea válida y tenga el permiso necesario.`)
       if (!res.ok) throw new Error(`QSS respondió HTTP ${res.status}.`)
-      const text = (await res.text()).slice(0, MAX_BODY)
+      const text = await readBoundedText(res, MAX_BODY)
       try {
         return text ? JSON.parse(text) : null
       } catch {
@@ -190,9 +274,16 @@ export async function handleWebhook(deps: WebhookDeps, connectionId: unknown, ra
   } catch {
     return { status: 400, body: { error: 'JSON inválido' } }
   }
-  const event = str(headers['x-qss-event'] ?? payload?.event, 60)
+  // Prioriza los campos del cuerpo (protegidos por HMAC) sobre cabeceras HTTP sin firmar.
+  const bodyEvent = str(payload?.event, 60)
+  const headerEvent = str(headers['x-qss-event'], 60)
+  if (bodyEvent && headerEvent && bodyEvent !== headerEvent) return { status: 400, body: { error: 'Cabecera inconsistente con el cuerpo' } }
+  const event = bodyEvent || headerEvent
   if (event === 'webhook.test') return { status: 200, body: { ok: true } }
-  const delivery = str(headers['x-qss-delivery'] ?? payload?.id, 200)
+  const bodyDelivery = str(payload?.id, 200)
+  const headerDelivery = str(headers['x-qss-delivery'], 200)
+  if (bodyDelivery && headerDelivery && bodyDelivery !== headerDelivery) return { status: 400, body: { error: 'Cabecera inconsistente con el cuerpo' } }
+  const delivery = bodyDelivery || headerDelivery
   const data = payload?.data
   if (!delivery || !data || typeof data !== 'object') return { status: 400, body: { error: 'Evento incompleto' } }
   const outcome = await deps.ingest(conn.tenantId, delivery, event, data as Record<string, unknown>)
@@ -205,7 +296,7 @@ export interface SyncDeps {
   pollTargets(tenantId?: string): Promise<Array<{ tenantId: string; baseUrl: string; apiKeyEnc: string }>>
   pollResult(tenantId: string, error: string | null): Promise<void>
   ingest(tenantId: string, delivery: string, event: string, data: Record<string, unknown>): Promise<string>
-  claim(limit: number): Promise<Array<{ id: string; action: 'start' | 'complete'; qssOrderId: string; baseUrl: string; apiKeyEnc: string }>>
+  claim(limit: number, tenantId?: string): Promise<Array<{ id: string; action: 'start' | 'complete'; qssOrderId: string; baseUrl: string; apiKeyEnc: string }>>
   outboxResult(id: string, error: string | null): Promise<void>
   now?: () => number
 }
@@ -235,9 +326,9 @@ export async function pollConnections(deps: SyncDeps, tenantId?: string, budgetM
 }
 
 /** Envía a QSS los cambios pendientes (iniciar / completar). Los fallos se reintentan hasta 5 veces. */
-export async function processOutbox(deps: SyncDeps, limit = 20): Promise<{ sent: number; failed: number }> {
+export async function processOutbox(deps: SyncDeps, limit = 20, tenantId?: string): Promise<{ sent: number; failed: number }> {
   let sent = 0, failed = 0
-  for (const item of await deps.claim(limit)) {
+  for (const item of await deps.claim(limit, tenantId)) {
     try {
       await deps.client.setStatus(item.baseUrl, deps.decrypt(item.apiKeyEnc), item.qssOrderId, item.action === 'start' ? 'in_progress' : 'completed')
       await deps.outboxResult(item.id, null)

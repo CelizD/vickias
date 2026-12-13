@@ -51,6 +51,10 @@ export async function performAction(input: ActionInput): Promise<'sent' | 'queue
   return 'queued'
 }
 
+export async function clearOfflineQueue(userId?: string): Promise<void> {
+  await getQueue().clearUser(userId)
+}
+
 export function useOnline(): boolean {
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine)
   useEffect(() => {
@@ -71,7 +75,10 @@ export function useWorkQueue(userId: string | undefined) {
   const [items, setItems] = useState<QueueItem[]>([])
   const online = useOnline()
   const reload = useCallback(() => {
-    if (!userId) return
+    if (!userId) {
+      setItems([])
+      return
+    }
     void getQueue().list(userId).then(setItems).catch(() => undefined)
   }, [userId])
   const flush = useCallback(() => {

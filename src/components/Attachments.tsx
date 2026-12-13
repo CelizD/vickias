@@ -24,7 +24,22 @@ function AttachmentList({ tenantId, type, entityId, canAdd }: { tenantId: string
     setError(null)
     try { await fn(); files.reload() } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo completar la acción.') } finally { setBusy(false) }
   }
-  const download = (row: AttachmentRow) => void run(async () => { window.open(await attachmentUrl(row), '_blank', 'noopener') })
+  const download = async (row: AttachmentRow) => {
+    setBusy(true)
+    setError(null)
+    const tab = window.open('about:blank', '_blank')
+    if (tab) tab.opener = null
+    try {
+      const url = await attachmentUrl(row)
+      if (tab) tab.location.href = url
+      else window.location.assign(url)
+    } catch (e) {
+      tab?.close()
+      setError(e instanceof Error ? e.message : 'No se pudo abrir el archivo.')
+    } finally {
+      setBusy(false)
+    }
+  }
   const rows: AttachmentRow[] = files.data ?? []
   return (
     <div className="card">

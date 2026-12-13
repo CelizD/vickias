@@ -21,7 +21,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const deps = syncDeps(admin, key)
     const out = await processOutbox(deps, 50)
     const poll = await pollConnections(deps, undefined, 40_000)
-    res.status(200).json({ ok: true, ...out, ...poll })
+    res.status(200).json({ ok: true, sent: out.sent, polled: poll.polled, applied: poll.applied, failed: out.failed + poll.failed })
   } catch (err) {
     console.error('cron qss-sync failed', err instanceof Error ? err.message : 'unknown')
     res.status(500).json({ error: 'Error al sincronizar' })

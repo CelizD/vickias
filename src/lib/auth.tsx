@@ -2,8 +2,10 @@ import { RECOVERY_HINT } from './recoveryHint'
 import { LEGAL_VERSION } from './legal'
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { cacheClear } from './cache'
+import { cacheClear, cacheSetScope } from './cache'
+import { disablePush } from './push'
 import { supabase } from './supabase'
+import { clearOfflineQueue } from './workActions'
 
 interface AuthState {
   session: Session | null
@@ -27,14 +29,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) return
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setLoading(false)
-    })
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        cacheSetScope(data.session?.user.id ?? null)
+        setSession(data.session)
+        setLoading(false)
+      })
+      .catch(() => {
+        cacheSetScope(null)
+        setSession(null)
+        setLoading(false)
+      })
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      cacheSetScope(next?.user.id ?? null)
       setSession(next)
       if (event === 'PASSWORD_RECOVERY') setRecovering(true)
-      if (event === 'SIGNED_OUT') setRecovering(false)
+      if (event === 'SIGNED_OUT') {
+        cacheClear()
+        setRecovering(false)
+      }
     })
     return () => data.subscription.unsubscribe()
   }, [])
@@ -62,6 +76,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return null
       },
       async signOut() {
+        const uid = session?.user.id
+        await disablePush().catch(() => undefined)
+        await clearOfflineQueue(uid).catch(() => undefined)
+        cacheSetScope(null)
         cacheClear()
         await supabase?.auth.signOut()
       },

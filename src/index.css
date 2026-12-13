@@ -681,3 +681,51 @@ table.schedule-grid { min-width: 0; }
 .tech-head { flex-wrap: nowrap; }
 .tech-head > div { min-width: 0; }
 @media (max-width: 640px) { .tech-photo { width: 56px; height: 56px; } .tech-initial { font-size: 1.3rem; } }
+
+/* ================= Accesibilidad, contraste y temas (Ola 3) ================= */
+.composer:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
+.tab-group { color: #5c6b80; }
+.support-form > .btn:disabled { background: #6b7a90; color: #fff; opacity: 1; }
+
+:root[data-theme='dark'] tbody tr:hover > td,
+:root[data-theme='dark'] tbody tr:hover > th { background: #1a2a3f; }
+:root[data-theme='dark'] .plain-list li.unread { background: #162a44; }
+:root[data-theme='dark'] .verdict-ok { background: #123325; color: #6fdca7; border-color: #215941; }
+:root[data-theme='dark'] .verdict-bad { background: #3a1a18; color: #ff9a92; border-color: #6b2b27; }
+:root[data-theme='dark'] .plan-card { background: var(--surface); }
+
+:root[data-theme='high-contrast'] .chat,
+:root[data-theme='high-contrast'] .bubble,
+:root[data-theme='high-contrast'] .announcement,
+:root[data-theme='high-contrast'] .announcement.sev-safety,
+:root[data-theme='high-contrast'] .announcement.sev-important,
+:root[data-theme='high-contrast'] .announcement .ann-body,
+:root[data-theme='high-contrast'] .incident-item.sev-critical,
+:root[data-theme='high-contrast'] .contract-item.ct-expired,
+:root[data-theme='high-contrast'] .incident-detail,
+:root[data-theme='high-contrast'] .invite-block,
+:root[data-theme='high-contrast'] .renew-box,
+:root[data-theme='high-contrast'] .notice,
+:root[data-theme='high-contrast'] .plan-card,
+:root[data-theme='high-contrast'] .verdict-ok,
+:root[data-theme='high-contrast'] .verdict-bad,
+:root[data-theme='high-contrast'] thead th,
+:root[data-theme='high-contrast'] tbody th,
+:root[data-theme='high-contrast'] .banner.warn,
+:root[data-theme='high-contrast'] .banner.bad {
+  background: #0d0d0d;
+  color: #fff;
+  border-color: #fff;
+}
+:root[data-theme='high-contrast'] .bubble.mine { background: #ffd400; color: #000; border-color: #ffd400; }
+:root[data-theme='high-contrast'] .list li:hover,
+:root[data-theme='high-contrast'] tbody tr:hover > td,
+:root[data-theme='high-contrast'] tbody tr:hover > th,
+:root[data-theme='high-contrast'] .plain-list li.unread,
+:root[data-theme='high-contrast'] .thread-item.has-unread { background: #1f1f1f; color: #fff; }
+:root[data-theme='high-contrast'] .signature,
+:root[data-theme='high-contrast'] .sig-img { background: #fff; }
+
+@media (max-width: 767px), (pointer: coarse) {
+  .list li .btn, .cards .btn, .card > .row .btn { min-height: 44px; }
+}

@@ -66,19 +66,24 @@ describe('aislamiento entre empresas', () => {
 })
 
 describe('roles dentro de la empresa', () => {
-  it('un admin agrega miembros; un viewer no puede', async () => {
+  it('nadie (ni siquiera un admin) escribe directo en tenant_members: el alta va por invitación', async () => {
     await asUser(ids.ana)
+    await expect(
+      db.query(`INSERT INTO public.tenant_members (tenant_id, user_id, role) VALUES ($1, $2, 'viewer')`, [tenantA, ids.carla]),
+    ).rejects.toThrow(/permission denied/)
+    await asSuperuser()
     await db.query(`INSERT INTO public.tenant_members (tenant_id, user_id, role) VALUES ($1, $2, 'viewer')`, [tenantA, ids.carla])
     await asUser(ids.carla)
     await expect(
       db.query(`INSERT INTO public.tenant_members (tenant_id, user_id, role) VALUES ($1, $2, 'viewer')`, [tenantA, ids.dani]),
-    ).rejects.toThrow()
+    ).rejects.toThrow(/permission denied/)
   })
 
   it('un viewer no puede subirse a admin', async () => {
     await asUser(ids.carla)
-    const r = await db.query(`UPDATE public.tenant_members SET role = 'admin' WHERE user_id = $1`, [ids.carla])
-    expect(r.affectedRows).toBe(0)
+    await expect(
+      db.query(`UPDATE public.tenant_members SET role = 'admin' WHERE user_id = $1`, [ids.carla]),
+    ).rejects.toThrow(/permission denied/)
   })
 
   it('un viewer ve a su equipo pero no la bitácora', async () => {
@@ -90,7 +95,7 @@ describe('roles dentro de la empresa', () => {
   })
 
   it('no se puede quitar ni degradar al último administrador', async () => {
-    await asUser(ids.ana)
+    await asSuperuser()
     await expect(
       db.query(`UPDATE public.tenant_members SET role = 'viewer' WHERE user_id = $1 AND tenant_id = $2`, [ids.ana, tenantA]),
     ).rejects.toThrow(/al menos un administrador/)
@@ -109,13 +114,27 @@ describe('roles dentro de la empresa', () => {
     const left = await db.query(`SELECT 1 FROM public.tenant_members WHERE tenant_id = $1`, [t])
     expect(left.rows).toHaveLength(0)
   })
+
+  it('eliminar la cuenta de un administrador único en auth.users sí funciona (cascada)', async () => {
+    await asSuperuser()
+    const tempUser = await createUser(db, 'temp-sole-admin')
+    await asUser(tempUser)
+    const t = (await db.query<{ id: string }>(`SELECT public.create_tenant('Solo Admin', 'solo-admin') AS id`)).rows[0].id
+    await asSuperuser()
+    await db.query(`DELETE FROM auth.users WHERE id = $1`, [tempUser])
+    const left = await db.query(`SELECT 1 FROM public.tenant_members WHERE tenant_id = $1`, [t])
+    expect(left.rows).toHaveLength(0)
+  })
 })
 
 describe('bitácora inmutable', () => {
-  it('el admin la lee y no puede modificarla ni borrarla', async () => {
+  it('el admin la lee y no puede insertar, modificar ni borrar directo', async () => {
     await asUser(ids.ana)
     const logs = await db.query(`SELECT action FROM public.audit_logs`)
     expect(logs.rows.length).toBeGreaterThan(0)
+    await expect(
+      db.query(`INSERT INTO public.audit_logs (tenant_id, actor_id, action) VALUES ($1, $2, 'falso')`, [tenantA, ids.ana]),
+    ).rejects.toThrow(/permission denied/)
     await expect(db.query(`UPDATE public.audit_logs SET action = 'x'`)).rejects.toThrow()
     await expect(db.query(`DELETE FROM public.audit_logs`)).rejects.toThrow()
   })

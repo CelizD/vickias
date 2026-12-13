@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 export function SignaturePad({ onChange }: { onChange: (png: string | null) => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const drawing = useRef(false)
+  const drew = useRef(false)
   const [empty, setEmpty] = useState(true)
 
   const point = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -15,6 +16,7 @@ export function SignaturePad({ onChange }: { onChange: (png: string | null) => v
     const ctx = ref.current?.getContext('2d')
     if (!ctx) return
     drawing.current = true
+    drew.current = false
     ref.current!.setPointerCapture?.(e.pointerId)
     ctx.lineWidth = 2.5
     ctx.lineCap = 'round'
@@ -30,16 +32,19 @@ export function SignaturePad({ onChange }: { onChange: (png: string | null) => v
     const p = point(e)
     ctx.lineTo(p.x, p.y)
     ctx.stroke()
+    drew.current = true
   }
   const up = () => {
     if (!drawing.current) return
     drawing.current = false
+    if (!drew.current) return
     setEmpty(false)
     onChange(ref.current!.toDataURL('image/png'))
   }
   const clear = () => {
     const c = ref.current!
     c.getContext('2d')?.clearRect(0, 0, c.width, c.height)
+    drew.current = false
     setEmpty(true)
     onChange(null)
   }
@@ -54,6 +59,7 @@ export function SignaturePad({ onChange }: { onChange: (png: string | null) => v
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
+        onPointerCancel={up}
         onPointerLeave={up}
       />
       <div>

@@ -9,14 +9,14 @@ export function csvCell(v: CsvValue): string {
   if (typeof v === 'number') return Number.isFinite(v) ? String(v) : ''
   if (typeof v === 'boolean') return v ? 'Sí' : 'No'
   let s = v
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  if (/^[\t\r\n ]*[=+\-@]|^[\t\r\n]/.test(s)) s = `'${s}`
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 /** CSV con BOM UTF-8 (para que Excel respete los acentos) y saltos CRLF. */
 export function toCsv(headers: string[], rows: CsvValue[][]): string {
   const lines = [headers, ...rows].map((r) => r.map(csvCell).join(','))
-  return '﻿' + lines.join('\r\n') + '\r\n'
+  return '\uFEFF' + lines.join('\r\n') + '\r\n'
 }
 
 /** Descarga el CSV en el navegador. */
@@ -28,11 +28,11 @@ export function downloadCsv(filename: string, content: string): void {
   document.body.appendChild(a)
   a.click()
   a.remove()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 /** Nombre de archivo seguro: sin acentos ni caracteres raros. */
 export function safeFilename(base: string, date = new Date().toISOString().slice(0, 10), ext = 'csv'): string {
-  const clean = base.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'reporte'
+  const clean = base.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'reporte'
   return `${clean}-${date}.${ext}`
 }

@@ -32,11 +32,13 @@ describe('seguridad de las rutas /api', () => {
     }
   })
 
-  it('las rutas con sesión comprueban el rol del llamante en el servidor, no confían en el cuerpo', () => {
+  it('las rutas con sesión comprueban el rol y 2FA (aal2) del llamante en el servidor, no confían en el cuerpo', () => {
     for (const f of ['api/qss/connect.ts', 'api/qss/sync.ts']) expect(src(join(ROOT, f)), f).toContain('requireTenantAdmin(')
-    for (const f of ['api/billing/checkout.ts', 'api/billing/portal.ts']) expect(src(join(ROOT, f)), f).toMatch(/req\.headers\.authorization/)
-    expect(src(join(ROOT, 'api/send-invitation.ts'))).toContain('req.headers.authorization')
-    expect(src(join(ROOT, 'api/support/[action].ts'))).toContain('req.headers.authorization')
+    expect(src(join(ROOT, 'api/_lib/qssRuntime.ts'))).toContain('verifyUserWithMfa(')
+    for (const f of ['api/billing/checkout.ts', 'api/billing/portal.ts', 'api/send-invitation.ts', 'api/support/[action].ts']) {
+      expect(src(join(ROOT, f)), f).toContain('verifyUserWithMfa(')
+      expect(src(join(ROOT, f)), f).toContain('req.headers.authorization')
+    }
   })
 
   it('los webhooks verifican firma antes de actuar y el cron valida su secreto', () => {

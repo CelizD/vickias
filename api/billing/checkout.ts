@@ -1,7 +1,8 @@
-import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
+import { verifyUserWithMfa } from '../_lib/auth.js'
 import { startCheckout } from '../_lib/billing.js'
-import { adminClient, checkoutDeps, stripeClient } from '../_lib/stripe.js'
+import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
+import { adminClient, checkoutDeps, stripeClient } from '../_lib/stripe.js'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')
@@ -21,9 +22,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(429).json({ error: 'Demasiadas peticiones. Intenta más tarde.' })
     return
   }
+  const auth = await verifyUserWithMfa(admin, req.headers.authorization)
+  if (!auth.ok) {
+    res.status(auth.status).json({ error: auth.error })
+    return
+  }
   const body = (req.body ?? {}) as { tenantId?: unknown; planCode?: unknown }
   try {
-    const deps = checkoutDeps(admin, stripe)
+    const deps = { ...checkoutDeps(admin, stripe), getUserId: async () => auth.userId }
     const result = await startCheckout(deps, req.headers.authorization, body.tenantId, body.planCode)
     res.status(result.status).json(result.body)
   } catch (err) {

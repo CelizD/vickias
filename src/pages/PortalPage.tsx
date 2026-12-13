@@ -73,7 +73,16 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {memberships.length > 1 && (
         <label className="inline">
           Cliente:{' '}
-          <select value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+          <select
+            value={index}
+            onChange={(e) => {
+              const next = Number(e.target.value)
+              setIndex(next)
+              if (memberships[next]?.role !== 'ext_admin' && (tab === 'facturas' || tab === 'contratos' || tab === 'evaluaciones' || tab === 'equipo')) {
+                setTab('comunicados')
+              }
+            }}
+          >
             {memberships.map((x, i) => (
               <option key={x.id} value={i}>
                 {x.tenant.name} · {x.company.name}

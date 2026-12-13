@@ -19,7 +19,7 @@ export function Shell({ title, subtitle, right, guide, nav, children }: { title:
   // En celular las pestañas se desplazan: la activa (por ejemplo, al abrir desde un aviso) debe quedar a la vista.
   useEffect(() => {
     document.querySelector('nav.tabs button.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  })
+  }, [nav, wide])
   async function download() {
     setExportError(null)
     try {
@@ -28,8 +28,10 @@ export function Shell({ title, subtitle, right, guide, nav, children }: { title:
       const a = document.createElement('a')
       a.href = url
       a.download = 'mis-datos.json'
+      document.body.appendChild(a)
       a.click()
-      URL.revokeObjectURL(url)
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {
       setExportError('No se pudieron descargar tus datos. Intenta de nuevo.')
     }

@@ -85,20 +85,37 @@ export function describeExpiry(isoDate: string | null, today: Date = new Date())
 }
 
 export type AttachmentMime = AllowedMime | 'application/xml'
+export type AvatarMime = 'image/jpeg' | 'image/png' | 'image/webp'
 
-/** XML (factura electrónica): empieza con "<?xml", con o sin BOM y espacios iniciales. */
+/** Detecta el tipo real de imagen para avatares (JPG, PNG o WebP) por sus bytes iniciales. */
+export function sniffAvatarMime(b: Uint8Array): AvatarMime | null {
+  const base = sniffMime(b)
+  if (base === 'image/jpeg' || base === 'image/png') return base
+  if (
+    b.length >= 12 &&
+    b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+    b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+  return null
+}
+
+/** XML (factura electrónica): empieza con "<?xml" y rechaza SVG/XHTML/DOCTYPE/ENTITY. */
 export function looksLikeXml(b: Uint8Array): boolean {
   let i = 0
   if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) i = 3
   while (i < b.length && (b[i] === 0x20 || b[i] === 0x09 || b[i] === 0x0a || b[i] === 0x0d)) i++
-  return [0x3c, 0x3f, 0x78, 0x6d, 0x6c].every((v, k) => b[i + k] === v)
+  if (![0x3c, 0x3f, 0x78, 0x6d, 0x6c].every((v, k) => b[i + k] === v)) return false
+  const preview = new TextDecoder('utf-8', { fatal: false }).decode(b.subarray(i))
+  return !/<(?:!doctype|!entity|svg\b|html\b|script\b)|xmlns[^>]*xhtml/i.test(preview)
 }
 
 /** Como validateFile, pero también acepta XML (por ejemplo, el CFDI de una factura). */
 export async function validateAttachment(file: File): Promise<{ ok: true; mime: AttachmentMime } | { ok: false; error: string }> {
   if (file.size < 1) return { ok: false, error: 'El archivo está vacío.' }
   if (file.size > MAX_FILE_BYTES) return { ok: false, error: 'El archivo debe pesar hasta 10 MB.' }
-  const head = new Uint8Array(await file.slice(0, 32).arrayBuffer())
+  const head = new Uint8Array(await file.slice(0, 512).arrayBuffer())
   const mime = sniffMime(head)
   if (mime) return { ok: true, mime }
   if (looksLikeXml(head)) return { ok: true, mime: 'application/xml' }

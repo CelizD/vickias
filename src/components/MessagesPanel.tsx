@@ -93,6 +93,7 @@ export function MessagesPanel({ tenantId, companies, mode, canWrite, canChooseAu
 
 function NewThread({ companies, canChooseAudience, onCreated }: { companies: Array<{ id: string; name: string }>; canChooseAudience: boolean; onCreated: (id: string) => void }) {
   const [company, setCompany] = useState(companies[0]?.id ?? '')
+  const effectiveCompany = company || companies[0]?.id || ''
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [audience, setAudience] = useState<'leads' | 'all'>('leads')
@@ -104,7 +105,7 @@ function NewThread({ companies, canChooseAudience, onCreated }: { companies: Arr
     setBusy(true)
     setError(null)
     try {
-      onCreated(await createThread(company, subject.trim(), audience, body.trim()))
+      onCreated(await createThread(effectiveCompany, subject.trim(), audience, body.trim()))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear la conversación.')
     } finally {
@@ -117,7 +118,7 @@ function NewThread({ companies, canChooseAudience, onCreated }: { companies: Arr
       {companies.length > 1 && (
         <label>
           Empresa externa
-          <select value={company} onChange={(e) => setCompany(e.target.value)}>
+          <select value={effectiveCompany} onChange={(e) => setCompany(e.target.value)}>
             {companies.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -144,7 +145,7 @@ function NewThread({ companies, canChooseAudience, onCreated }: { companies: Arr
         <textarea value={body} onChange={(e) => setBody(e.target.value)} required maxLength={4000} rows={4} />
       </label>
       <ErrorNote message={error} />
-      <button className="btn" disabled={busy || !company}>
+      <button className="btn" disabled={busy || !effectiveCompany}>
         Enviar
       </button>
     </form>

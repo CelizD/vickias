@@ -46,6 +46,20 @@ describe('app y verificación en dos pasos', () => {
     renderApp()
     expect(await screen.findByText('PANEL')).toBeTruthy()
   })
+  it('si falla por red o servidor (fail-closed), bloquea el acceso y permite reintentar', async () => {
+    a.getMfaState.mockRejectedValueOnce(new Error('Failed to fetch')).mockResolvedValueOnce(ok)
+    renderApp()
+    expect(await screen.findByText('Failed to fetch')).toBeTruthy()
+    expect(screen.queryByText('PANEL')).toBeNull()
+    expect(a.loadContext).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Reintentar'))
+    expect(await screen.findByText('PANEL')).toBeTruthy()
+  })
+  it('protege también /operador con la pantalla 2FA cuando falta verificar', async () => {
+    a.getMfaState.mockResolvedValue(blocked)
+    render(<MemoryRouter initialEntries={['/operador']}><App /></MemoryRouter>)
+    expect(await screen.findByText('PANTALLA-2FA')).toBeTruthy()
+  })
   it('si el servidor pide el código a mitad de sesión, aparece la pantalla', async () => {
     a.getMfaState.mockResolvedValueOnce(ok).mockResolvedValue(blocked)
     renderApp()

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { verifyUserWithMfa } from '../_lib/auth.js'
 import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
 import { bridgePoster, sendSupportRequest, supportAction, syncSupportRequests, type SupportDeps } from '../_lib/support.js'
@@ -28,14 +29,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(429).json({ error: 'Demasiadas solicitudes. Espera unos minutos.' })
     return
   }
+  const auth = await verifyUserWithMfa(admin, req.headers.authorization)
+  if (!auth.ok) {
+    res.status(auth.status).json({ error: auth.error })
+    return
+  }
   const ok = <T,>(r: { data: T; error: { message: string } | null }, what: string): T => {
     if (r.error) throw new Error(what)
     return r.data
   }
   const deps: SupportDeps = {
-    async getUserId(jwt) {
-      const { data, error } = await admin.auth.getUser(jwt)
-      return error || !data.user ? null : data.user.id
+    async getUserId() {
+      return auth.userId
     },
     async loadRequest(userId, id) {
       const rows = ok(await admin.rpc('support_request_for_send', { p_user: userId, p_id: id }), 'support_request_for_send') as unknown[]

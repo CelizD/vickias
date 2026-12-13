@@ -1,5 +1,5 @@
-import { cacheGet, cacheSet } from './cache'
-import { buildStoragePath, safeFileName, validateAttachment, validateFile } from './documents'
+import { cacheClear, cacheGet, cacheSet, cacheSetScope } from './cache'
+import { buildStoragePath, safeFileName, sniffAvatarMime, validateAttachment, validateFile } from './documents'
 import { isNetworkError } from './offlineQueue'
 import { PASSWORD_MIN, checkNewPassword } from './password'
 import { checkAvailability, checkShift, type AvailabilityKind, type ScheduleEntry } from './schedule'
@@ -336,7 +336,7 @@ export async function uploadDocument(input: {
   if (error) {
     // No dejar archivos huérfanos si el registro falló.
     await db().storage.from(DOCS_BUCKET).remove([path])
-    throw new Error(error.message)
+    fail(error)
   }
 }
 
@@ -662,13 +662,15 @@ export async function workCheckOut(id: string, pos: GeoPoint, at?: string): Prom
 export async function sendEvidence(input: { requestId: string; path: string; name: string; mime: string; size: number; caption: string; body: Blob }): Promise<void> {
   const up = await db().storage.from(EVIDENCE_BUCKET).upload(input.path, input.body, { contentType: input.mime, upsert: false })
   // Si falla por duplicado (un intento anterior sí subió), el registro decide: verifica que el archivo exista.
-  if (up.error && /fetch|network|timeout/i.test(up.error.message)) throw new Error(up.error.message)
+  if (up.error && (isNetworkError(up.error) || !/already exists|duplicate|409/i.test(up.error.message))) {
+    throw new Error(up.error.message)
+  }
   const { error } = await db().rpc('work_add_evidence', {
     p_request: input.requestId, p_path: input.path, p_name: input.name, p_mime: input.mime, p_size: input.size, p_caption: input.caption,
   })
   if (error) {
     if (!up.error) await db().storage.from(EVIDENCE_BUCKET).remove([input.path])
-    throw new Error(error.message)
+    fail(error)
   }
 }
 
@@ -981,15 +983,19 @@ export function checkAvatarFile(file: { type: string; size: number }): string | 
 export async function uploadAvatar(file: File): Promise<string> {
   const problem = checkAvatarFile(file)
   if (problem) throw new Error(problem)
+  const head = new Uint8Array(await file.slice(0, 16).arrayBuffer())
+  const realMime = sniffAvatarMime(head)
+  if (!realMime) throw new Error('Solo se aceptan imágenes JPG, PNG o WebP válidas.')
   const { data: u, error: ue } = await db().auth.getUser()
   fail(ue)
   if (!u.user) throw new Error('No hay sesión.')
-  const path = `${u.user.id}/${crypto.randomUUID()}.${AVATAR_TYPES[file.type]}`
-  const up = await db().storage.from(AVATARS_BUCKET).upload(path, file, { contentType: file.type, upsert: false })
+  const path = `${u.user.id}/${crypto.randomUUID()}.${AVATAR_TYPES[realMime]}`
+  const up = await db().storage.from(AVATARS_BUCKET).upload(path, file, { contentType: realMime, upsert: false })
   if (up.error) throw new Error('No se pudo subir la foto.')
   const { data, error } = await db().rpc('set_my_avatar', { p_path: path })
   if (error) {
     await db().storage.from(AVATARS_BUCKET).remove([path])
+    if (error.code === 'PT403' || error.hint === 'mfa_required' || /verificación en dos pasos/i.test(error.message)) fail(error)
     throw new Error('No se pudo guardar la foto.')
   }
   const old = data as string
@@ -1034,6 +1040,8 @@ export async function signOutOthers(): Promise<void> {
 
 /** Invalida la sesión en todos los dispositivos (también esta). */
 export async function signOutEverywhere(): Promise<void> {
+  cacheSetScope(null)
+  cacheClear()
   const { error } = await db().auth.signOut({ scope: 'global' })
   if (error) throw new Error('No se pudieron cerrar las sesiones. Intenta de nuevo.')
 }

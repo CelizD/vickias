@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { verifyUserWithMfa } from './_lib/auth.js'
 import type { VercelRequest, VercelResponse } from './_lib/http-types.js'
 import { sendInvitationEmail, type InvitationRecord } from './_lib/invitation.js'
 import { createMailer, resolveAppUrl } from './_lib/mail.js'
@@ -23,13 +24,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(429).json({ error: 'Demasiados envíos. Intenta más tarde.' })
     return
   }
+  const auth = await verifyUserWithMfa(admin, req.headers.authorization)
+  if (!auth.ok) {
+    res.status(auth.status).json({ error: auth.error })
+    return
+  }
   const mailer = createMailer(process.env)
   try {
     const result = await sendInvitationEmail(
       {
-        async getUserId(jwt) {
-          const { data, error } = await admin.auth.getUser(jwt)
-          return error || !data.user ? null : data.user.id
+        async getUserId() {
+          return auth.userId
         },
         async findByHash(hash) {
           const { data } = await admin

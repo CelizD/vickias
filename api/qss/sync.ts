@@ -31,8 +31,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const deps = syncDeps(admin, key)
     const poll = await pollConnections(deps, auth.tenantId, 20_000)
-    const out = await processOutbox(deps, 20)
-    res.status(200).json({ ok: true, ...poll, ...out })
+    const out = await processOutbox(deps, 20, auth.tenantId)
+    res.status(200).json({ ok: true, polled: poll.polled, applied: poll.applied, sent: out.sent, failed: poll.failed + out.failed })
   } catch (err) {
     console.error('qss/sync failed', err instanceof Error ? err.message : 'unknown')
     res.status(502).json({ error: 'No se pudo sincronizar' })

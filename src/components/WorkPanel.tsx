@@ -89,13 +89,14 @@ function CreateForm({ companies, onDone }: { companies: Array<{ id: string; name
   const [f, setF] = useState({ companyId: companies[0]?.id ?? '', title: '', description: '', location: '', priority: 'normal' as WorkPriority, dueOn: '', checklist: '', ref: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const companyId = f.companyId || companies[0]?.id || ''
   const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v })
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      await createWorkRequest({ ...f, dueOn: f.dueOn || null, checklist: f.checklist.split('\n').map((x) => x.trim()).filter(Boolean) })
+      await createWorkRequest({ ...f, companyId, dueOn: f.dueOn || null, checklist: f.checklist.split('\n').map((x) => x.trim()).filter(Boolean) })
       onDone()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error')
@@ -106,7 +107,7 @@ function CreateForm({ companies, onDone }: { companies: Array<{ id: string; name
   return (
     <form className="card form" onSubmit={submit}>
       <ErrorNote message={error} />
-      <label>Empresa externa <select value={f.companyId} onChange={(e) => set('companyId', e.target.value)}>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      <label>Empresa externa <select value={companyId} onChange={(e) => set('companyId', e.target.value)}>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label>Título <input required minLength={3} maxLength={160} value={f.title} onChange={(e) => set('title', e.target.value)} /></label>
       <label>Descripción <textarea maxLength={4000} value={f.description} onChange={(e) => set('description', e.target.value)} /></label>
       <label>Lugar <input maxLength={200} value={f.location} onChange={(e) => set('location', e.target.value)} /></label>
@@ -217,7 +218,15 @@ function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onB
                 <span>{e.file_name} <span className="muted">{e.caption}</span></span>
                 <button className="btn ghost" onClick={async () => {
                   const tab = window.open('about:blank', '_blank')
-                  try { const url = await evidenceUrl(e.file_path); if (tab) tab.location.href = url } catch (err) { tab?.close(); setError(err instanceof Error ? err.message : 'Error') }
+                  if (tab) tab.opener = null
+                  try {
+                    const url = await evidenceUrl(e.file_path)
+                    if (tab) tab.location.href = url
+                    else window.location.assign(url)
+                  } catch (err) {
+                    tab?.close()
+                    setError(err instanceof Error ? err.message : 'Error')
+                  }
                 }}>Abrir</button>
               </li>
             ))}
@@ -286,7 +295,6 @@ function EvidenceUpload({ tenantId, work, onAdd }: { tenantId: string; work: Wor
         type="file"
         aria-label="Archivo de evidencia"
         accept="image/jpeg,image/png,application/pdf"
-        capture="environment"
         disabled={busy}
         onChange={async (e) => {
           const input = e.target
