@@ -70,3 +70,56 @@ export interface TeamPerson {
   name: string
   email: string
 }
+
+export type { ComplianceState } from './documents'
+
+export interface DocumentType {
+  id: string
+  name: string
+  description: string
+  scope: 'company' | 'person'
+  requires_expiry: boolean
+  required: boolean
+  applies_to: CompanyKind[]
+  active: boolean
+}
+export interface ComplianceItem {
+  company_id: string
+  member_id: string | null
+  type_id: string
+  type_name: string
+  scope: 'company' | 'person'
+  state: import('./documents').ComplianceState
+  document_id: string | null
+  expires_on: string | null
+  review_note: string
+}
+export interface ComplianceSummary {
+  company_id: string
+  total: number
+  ok: number
+  expiring: number
+  expired: number
+  missing: number
+  pending: number
+  rejected: number
+  compliant: boolean
+}
+export interface PendingDocument {
+  id: string
+  external_company_id: string
+  member_id: string | null
+  file_path: string
+  file_name: string
+  created_at: string
+  expires_on: string | null
+  issued_on: string | null
+  document_types: { name: string } | null
+}
+export interface DocumentAlert {
+  id: string
+  external_company_id: string
+  document_id: string
+  kind: 'd30' | 'd15' | 'd7' | 'expired'
+  created_at: string
+}

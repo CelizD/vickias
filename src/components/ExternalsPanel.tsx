@@ -69,7 +69,7 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
               <div className="row between">
                 <div>
                   <strong>{c.name}</strong> <span className="badge">{KIND_LABEL[c.kind]}</span>{' '}
-                  {c.status === 'suspended' && <span className="badge warn">Suspendida</span>}
+                  {c.status === 'suspended' && <span className="badge bad">Suspendida</span>}
                   <div className="muted">
                     {members.length} persona(s) · {pending.length} invitación(es) pendiente(s)
                   </div>
@@ -93,7 +93,7 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
                         </span>
                         <span>
                           <span className="badge">{EXT_ROLE_LABEL[p.role]}</span>{' '}
-                          {p.status === 'disabled' && <span className="badge warn">Deshabilitado</span>}{' '}
+                          {p.status === 'disabled' && <span className="badge bad">Deshabilitado</span>}{' '}
                           {canManage && (
                             <button
                               className="btn ghost"

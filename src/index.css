@@ -40,3 +40,14 @@ input, select { font: inherit; padding: 0.55rem 0.65rem; border: 1px solid #c3c9
 .notice { margin-top: 0.75rem; padding: 0.75rem; background: #f0f6ff; border: 1px solid #c9dcff; border-radius: 8px; display: grid; gap: 0.5rem; }
 .notice p { margin: 0; }
 @media (max-width: 520px) { .row > input { flex-basis: 100%; } }
+.badge.ok { background: #e3f6e8; color: #1b6b36; }
+.badge.bad { background: #fdeceb; color: #b3261e; }
+.badge.warn { background: #fff4d6; color: #7a5a00; }
+.stack { display: grid !important; gap: 0.5rem; }
+.tabs.sub { margin-top: 0; }
+.tabs.sub button { padding: 0.4rem 0.8rem; font-size: 0.95rem; }
+.check { display: flex; align-items: center; gap: 0.5rem; }
+.check input { width: auto; }
+fieldset { border: 1px solid #dfe3ee; border-radius: 8px; display: grid; gap: 0.25rem; }
+ul.plain { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.danger-text { color: #b3261e; }

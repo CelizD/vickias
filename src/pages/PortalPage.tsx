@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PortalDocuments } from '../components/PortalDocuments'
 import { InviteBox } from '../components/InviteBox'
 import { ErrorNote, Shell } from '../components/Shell'
 import { listExternalPeople, listInvitations, revokeInvitation, setExternalMemberStatus } from '../lib/api'
@@ -34,6 +35,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
           siguientes fases.
         </p>
       </div>
+      <PortalDocuments key={`docs-${m.id}`} membership={m} />
       {isLead && <TeamSection key={m.id} membership={m} />}
     </Shell>
   )
@@ -69,7 +71,7 @@ function TeamSection({ membership: m }: { membership: ExternalMembership }) {
             </span>
             <span>
               <span className="badge">{EXT_ROLE_LABEL[p.role]}</span>{' '}
-              {p.status === 'disabled' && <span className="badge warn">Deshabilitado</span>}{' '}
+              {p.status === 'disabled' && <span className="badge bad">Deshabilitado</span>}{' '}
               {p.role !== 'ext_admin' && (
                 <button
                   className="btn ghost"

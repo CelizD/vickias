@@ -1,6 +1,12 @@
+import { buildStoragePath, validateFile } from './documents'
 import { supabase } from './supabase'
 import type {
   CompanyKind,
+  ComplianceItem,
+  ComplianceSummary,
+  DocumentAlert,
+  DocumentType,
+  PendingDocument,
   ExtRole,
   ExternalCompany,
   ExternalPerson,
@@ -175,4 +181,113 @@ export async function previewInvitation(token: string): Promise<InvitationPrevie
 export async function acceptInvitation(token: string): Promise<void> {
   const { error } = await db().rpc('accept_invitation', { p_token: token })
   fail(error)
+}
+
+// ---------------------------------------------------------------------------
+// Documentos y cumplimiento (Fase 2)
+// ---------------------------------------------------------------------------
+const DOCS_BUCKET = 'documents'
+
+export async function listDocumentTypes(tenantId: string): Promise<DocumentType[]> {
+  const { data, error } = await db()
+    .from('document_types')
+    .select('id, name, description, scope, requires_expiry, required, applies_to, active')
+    .eq('tenant_id', tenantId)
+    .order('name')
+  fail(error)
+  return data as DocumentType[]
+}
+
+export async function createDocumentType(
+  tenantId: string,
+  input: Pick<DocumentType, 'name' | 'description' | 'scope' | 'requires_expiry' | 'required' | 'applies_to'>,
+): Promise<void> {
+  const { error } = await db().from('document_types').insert({ tenant_id: tenantId, ...input })
+  fail(error)
+}
+
+export async function updateDocumentType(
+  id: string,
+  patch: Partial<Pick<DocumentType, 'required' | 'active' | 'requires_expiry'>>,
+): Promise<void> {
+  const { error } = await db().from('document_types').update(patch).eq('id', id)
+  fail(error)
+}
+
+export async function complianceItems(tenantId: string): Promise<ComplianceItem[]> {
+  const { data, error } = await db().rpc('compliance_items', { p_tenant: tenantId })
+  fail(error)
+  return (data ?? []) as ComplianceItem[]
+}
+
+export async function complianceSummary(tenantId: string): Promise<ComplianceSummary[]> {
+  const { data, error } = await db().rpc('compliance_summary', { p_tenant: tenantId })
+  fail(error)
+  return (data ?? []) as ComplianceSummary[]
+}
+
+export async function listPendingDocuments(tenantId: string): Promise<PendingDocument[]> {
+  const { data, error } = await db()
+    .from('external_documents')
+    .select('id, external_company_id, member_id, file_path, file_name, created_at, expires_on, issued_on, document_types(name)')
+    .eq('tenant_id', tenantId)
+    .eq('status', 'pending')
+    .order('created_at')
+  fail(error)
+  return data as unknown as PendingDocument[]
+}
+
+export async function listAlerts(tenantId: string): Promise<DocumentAlert[]> {
+  const { data, error } = await db()
+    .from('document_alerts')
+    .select('id, external_company_id, document_id, kind, created_at')
+    .eq('tenant_id', tenantId)
+    .order('created_at', { ascending: false })
+    .limit(50)
+  fail(error)
+  return data as DocumentAlert[]
+}
+
+export async function reviewDocument(id: string, decision: 'approved' | 'rejected', note: string): Promise<void> {
+  const { error } = await db().rpc('review_document', { p_document: id, p_decision: decision, p_note: note })
+  fail(error)
+}
+
+/** URL temporal (60 s) para abrir un archivo. El bucket es privado. */
+export async function documentUrl(path: string): Promise<string> {
+  const { data, error } = await db().storage.from(DOCS_BUCKET).createSignedUrl(path, 60)
+  if (error || !data) throw new Error('No se pudo abrir el archivo.')
+  return data.signedUrl
+}
+
+export async function uploadDocument(input: {
+  tenantId: string
+  companyId: string
+  memberId: string | null
+  typeId: string
+  file: File
+  issuedOn: string | null
+  expiresOn: string | null
+}): Promise<void> {
+  const check = await validateFile(input.file)
+  if (!check.ok) throw new Error(check.error)
+  const path = buildStoragePath(input.tenantId, input.companyId, input.file.name, crypto.randomUUID())
+  const up = await db().storage.from(DOCS_BUCKET).upload(path, input.file, { contentType: check.mime, upsert: false })
+  if (up.error) throw new Error('No se pudo subir el archivo. Intenta de nuevo.')
+  const { error } = await db().rpc('submit_document', {
+    p_company: input.companyId,
+    p_member: input.memberId,
+    p_type: input.typeId,
+    p_path: path,
+    p_file_name: input.file.name,
+    p_mime: check.mime,
+    p_size: input.file.size,
+    p_issued_on: input.issuedOn,
+    p_expires_on: input.expiresOn,
+  })
+  if (error) {
+    // No dejar archivos huérfanos si el registro falló.
+    await db().storage.from(DOCS_BUCKET).remove([path])
+    throw new Error(error.message)
+  }
 }

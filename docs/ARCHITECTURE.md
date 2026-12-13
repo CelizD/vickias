@@ -32,3 +32,21 @@
 - Una invitación se acepta únicamente con la cuenta cuyo correo coincide, es de un solo uso y vence a los 7 días.
 - Un responsable externo (`ext_admin`) solo puede invitar técnicos o lectores de su propia empresa externa.
 - Si una empresa externa se suspende o una persona se deshabilita, pierde el acceso de inmediato (lo evalúa RLS en cada consulta).
+
+## Documentos y cumplimiento (Fase 2)
+- **Requisitos:** `document_types` define qué documentos pide cada empresa cliente. Cada uno es *de la empresa externa*
+  (una vez) o *de cada persona*, puede exigir vencimiento, ser obligatorio y aplicar solo a ciertos tipos de empresa externa.
+- **Archivos:** bucket privado `documents` (solo PDF, JPG, PNG; máximo 10 MB). Ruta obligatoria `<tenant>/<empresa externa>/<archivo>`,
+  validada por la política de subida. El cliente verifica además los primeros bytes del archivo (no solo la extensión).
+- **Lectura de archivos:** solo quien puede ver el registro del documento (o quien lo subió). Un técnico no puede ver ni listar
+  los archivos de un colega. Se abren con URL firmada de 60 segundos.
+- **Registro:** `external_documents` no admite escritura directa; todo pasa por `submit_document` (valida rol, tipo, ruta, que el
+  archivo exista, vigencia, tamaño y tipo) y `review_document` (solo personal de la empresa; rechazar exige motivo).
+  Lo que sube el personal queda aprobado; lo que sube un externo queda *en revisión*.
+- **Historial:** cada carga es una fila; vigente = la última aprobada por cada (tipo, empresa externa, persona).
+- **Estados** (`compliance_items`): `missing`, `pending`, `rejected`, `valid`, `expiring` (≤30 días), `expired`.
+  `compliance_summary` marca la empresa externa como **Apto** solo si todo lo obligatorio está `valid` o `expiring`.
+  Se calculan al consultar, así que nunca quedan desactualizados. Son funciones *invoker*: respetan RLS.
+- **Alertas:** `generate_document_alerts()` (solo `service_role`) crea un aviso por documento y nivel (`d30`, `d15`, `d7`, `expired`),
+  idempotente. La invoca el cron diario `/api/cron/document-alerts`, protegido con `CRON_SECRET`. La Fase 3 las envía por correo/push.
+- **Pendiente para fases posteriores:** que `Apto` bloquee el check-in y la asignación de trabajos (Fase 5).
