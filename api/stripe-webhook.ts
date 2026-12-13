@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from './_lib/http-types.js'
 import type Stripe from 'stripe'
 import { eventToChange } from './_lib/billing.js'
 import { adminClient, stripeClient } from './_lib/stripe.js'

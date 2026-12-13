@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../http-types.js'
 import { isAuthorizedCron } from '../cron.js'
 
 /** Cron semanal: borra datos operativos viejos (notificaciones, eventos y envíos de QSS, límites, invitaciones sin usar). No toca la bitácora ni los trabajos. */

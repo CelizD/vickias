@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { pollConnections, processOutbox } from '../_lib/qss.js'
 import { encryptionKey, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime.js'
 import { adminClient } from '../_lib/stripe.js'

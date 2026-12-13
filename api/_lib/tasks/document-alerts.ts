@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../http-types.js'
 import { isAuthorizedCron } from '../cron.js'
 
 /** Cron diario: avisos de vencimiento de documentos (30, 15 y 7 días, y vencidos) de cursos y de contratos (30 y 7 días, y vencidos). Idempotente. */

@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../http-types.js'
 import { isAuthorizedCron } from '../cron.js'
 import { createMailer, resolveAppUrl } from '../mail.js'
 import { MAX_ATTEMPTS, sendDigests, type PendingRow } from '../notifications.js'

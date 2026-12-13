@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../http-types.js'
 import webpush from 'web-push'
 import { isAuthorizedCron } from '../cron.js'
 import { processPush, type PushRow } from '../push.js'

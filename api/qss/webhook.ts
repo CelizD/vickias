@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { adminClient } from '../_lib/stripe.js'
 import { handleWebhook } from '../_lib/qss.js'
 import { encryptionKey, webhookDeps } from '../_lib/qssRuntime.js'

@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from './_lib/http-types.js'
 import { sendInvitationEmail, type InvitationRecord } from './_lib/invitation.js'
 import { createMailer, resolveAppUrl } from './_lib/mail.js'
 import { allow, clientIp, LIMITS } from './_lib/rateLimit.js'

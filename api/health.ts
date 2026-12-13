@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from './_lib/http-types.js'
 import { parseKey } from './_lib/crypto.js'
 import { resolveAppUrl } from './_lib/mail.js'
 

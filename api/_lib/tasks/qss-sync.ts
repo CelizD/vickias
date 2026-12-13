@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../http-types.js'
 import { isAuthorizedCron } from '../cron.js'
 import { pollConnections, processOutbox } from '../qss.js'
 import { encryptionKey, syncDeps } from '../qssRuntime.js'

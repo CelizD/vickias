@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { encryptSecret } from '../_lib/crypto.js'
 import { pollConnections, validateBaseUrl } from '../_lib/qss.js'
 import { encryptionKey, qssClient, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime.js'

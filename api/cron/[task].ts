@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import documentAlerts from '../_lib/tasks/document-alerts.js'
 import qssSync from '../_lib/tasks/qss-sync.js'
 import retention from '../_lib/tasks/retention.js'

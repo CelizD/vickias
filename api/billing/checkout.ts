@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { startCheckout } from '../_lib/billing.js'
 import { adminClient, checkoutDeps, stripeClient } from '../_lib/stripe.js'
 import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
