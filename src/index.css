@@ -186,3 +186,33 @@ a { color: var(--brand); }
   .with-side > .tabs button { padding: 0.32rem 0.75rem; min-height: 0; font-size: 0.93rem; }
   .tab-group { padding-top: 0.5rem; }
 }
+
+/* ---------- Inicio de sesión ---------- */
+.auth-page { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.auth-hero { background: linear-gradient(160deg, #14213d, #25458f); color: #fff; padding: 4rem 3.5rem; display: flex; flex-direction: column; justify-content: center; gap: 1.5rem; }
+.auth-brand { margin: 0; font-weight: 700; letter-spacing: 0.04em; opacity: 0.85; }
+.auth-hero h1 { font-size: 2rem; line-height: 1.2; margin: 0; max-width: 28rem; }
+.auth-points { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 1rem; max-width: 28rem; }
+.auth-points li { display: grid; gap: 0.1rem; padding-left: 1rem; border-left: 3px solid rgba(255, 255, 255, 0.35); }
+.auth-points span { color: #d3dcf5; font-size: 0.95rem; }
+.auth-card { display: flex; flex-direction: column; justify-content: center; gap: 1rem; padding: 2rem; max-width: 30rem; width: 100%; margin: 0 auto; }
+.auth-card > .card, .auth-card > form.card { box-shadow: var(--shadow); padding: 1.5rem; }
+.auth-card .form h2 { margin: 0 0 0.25rem; font-size: 1.3rem; }
+.auth-card .form .btn:not(.link) { padding: 0.7rem; }
+.auth-card .btn.link { text-align: center; justify-self: center; }
+@media (max-width: 899px) {
+  .auth-page { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .auth-hero { padding: 1.75rem 1.25rem; gap: 0.75rem; }
+  .auth-hero h1 { font-size: 1.3rem; }
+  .auth-points { display: none; }
+  .auth-card { padding: 1.25rem 1rem 2rem; }
+}
+
+/* ---------- Primer uso (crear empresa) ---------- */
+.onboard { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; max-width: 60rem; }
+.steps h2 { margin-top: 0; }
+.steps ol { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 0.9rem; }
+.steps li { counter-increment: s; display: grid; gap: 0.1rem; padding-left: 2.4rem; position: relative; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: 0.05rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--brand-soft); color: var(--brand-dark); font-weight: 700; display: grid; place-items: center; font-size: 0.9rem; }
+.steps li span { color: var(--muted); font-size: 0.92rem; }
+@media (max-width: 899px) { .onboard { grid-template-columns: minmax(0, 1fr); } }

@@ -34,20 +34,32 @@ export function OnboardingPage({ onDone }: { onDone: () => void }) {
 
   return (
     <Shell title="Crea tu empresa">
-      <p>
-        Registra la empresa que va a comunicarse con sus proveedores y técnicos externos. Si te invitaron, abre el enlace
-        de tu invitación en lugar de crear una empresa.
-      </p>
-      <form className="card form" onSubmit={submit}>
-        <label>
-          Nombre de la empresa
-          <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} />
-        </label>
-        <ErrorNote message={error} />
-        <button className="btn" disabled={busy}>
-          {busy ? 'Creando…' : 'Crear empresa'}
-        </button>
-      </form>
+      <div className="onboard">
+        <div>
+          <p>
+            Registra la empresa que va a comunicarse con sus proveedores y técnicos externos. Si te invitaron, abre el enlace
+            de tu invitación en lugar de crear una empresa.
+          </p>
+          <form className="card form" onSubmit={submit}>
+            <label>
+              Nombre de la empresa
+              <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={120} />
+            </label>
+            <ErrorNote message={error} />
+            <button className="btn" disabled={busy}>
+              {busy ? 'Creando…' : 'Crear empresa'}
+            </button>
+          </form>
+        </div>
+        <aside className="card steps">
+          <h2>Después podrás</h2>
+          <ol>
+            <li><strong>Invitar a tus proveedores</strong><span>Crea sus empresas y manda invitaciones por correo.</span></li>
+            <li><strong>Pedir trabajos y documentos</strong><span>Asigna trabajos, turnos y revisa su cumplimiento.</span></li>
+            <li><strong>Conectar QSS (opcional)</strong><span>Ofrece órdenes de trabajo de QSS a tus proveedores.</span></li>
+          </ol>
+        </aside>
+      </div>
     </Shell>
   )
 }
