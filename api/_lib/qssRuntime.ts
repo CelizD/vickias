@@ -67,7 +67,11 @@ export async function requireTenantAdmin(admin: Admin, authHeader: string | unde
   if (typeof tenantId !== 'string' || !/^[0-9a-f-]{36}$/i.test(tenantId)) return { status: 400, error: 'Empresa inválida' }
   const { data, error } = await admin.auth.getUser(jwt)
   if (error || !data.user) return { status: 401, error: 'No autorizado' }
-  const { data: m } = await admin.from('tenant_members').select('role').eq('tenant_id', tenantId).eq('user_id', data.user.id).maybeSingle()
+  const { data: m, error: mErr } = await admin.from('tenant_members').select('role').eq('tenant_id', tenantId).eq('user_id', data.user.id).maybeSingle()
+  if (mErr) {
+    console.error('requireTenantAdmin lookup failed', mErr.code ?? 'unknown')
+    return { status: 500, error: 'No se pudo verificar tu rol (revisa SUPABASE_SERVICE_ROLE_KEY)' }
+  }
   if (m?.role !== 'admin') return { status: 403, error: 'Solo un administrador puede gestionar la integración' }
   return { userId: data.user.id, tenantId }
 }
