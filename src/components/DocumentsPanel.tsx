@@ -124,6 +124,9 @@ function Compliance(props: {
                   <strong>{c.name}</strong>{' '}
                   <span className={`badge ${s?.compliant ? 'ok' : 'bad'}`}>{s?.compliant ? 'Apto' : 'No apto'}</span>
                   {s && s.total > 0 && (
+                    <div className="meter" aria-hidden="true"><span className={s.compliant ? 'ok' : 'bad'} style={{ width: `${Math.round((s.ok / s.total) * 100)}%` }} /></div>
+                  )}
+                  {s && s.total > 0 && (
                     <div className="muted">
                       {s.ok}/{s.total} vigentes
                       {s.expiring > 0 && ` · ${s.expiring} por vencer`}

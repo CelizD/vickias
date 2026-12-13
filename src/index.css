@@ -307,3 +307,21 @@ legend { font-weight: 650; padding: 0 0.4rem; }
 .work-item > span:last-child { align-self: flex-start; }
 .thread-item > .btn.link strong { display: inline; }
 @media (max-width: 767px) { .list li > span:first-child, .thread-item > .btn.link { flex: 0 0 auto; } }
+
+/* ================= Comunicados y documentos ================= */
+.announcement { display: grid; gap: 0.6rem; border-left-width: 5px; }
+.announcement.sev-safety { background: #fffafa; }
+.announcement.sev-important { background: #fffdf5; }
+.announcement > .row:first-child { align-items: flex-start; }
+.announcement > .row:first-child strong { font-size: 1.05rem; }
+.announcement .ann-body { margin: 0; line-height: 1.6; color: #25304f; padding: 0.7rem 0.9rem; background: #f7f8fc; border-radius: 10px; }
+.announcement > .btn { justify-self: start; }
+.announcement > .badge { justify-self: start; }
+.announcement .detail { margin-top: 0; }
+
+.meter { height: 6px; background: #e6e9f2; border-radius: 999px; overflow: hidden; margin: 0.45rem 0 0.3rem; max-width: 18rem; }
+.meter > span { display: block; height: 100%; border-radius: 999px; background: #2e9e57; min-width: 4px; }
+.meter > span.bad { background: #d4574b; }
+.notice ul.plain { display: grid; gap: 0.2rem; }
+.cards > li.card > .row.between { align-items: flex-start; }
+.cards > li.card .badge { margin-left: 0.25rem; }

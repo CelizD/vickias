@@ -79,7 +79,7 @@ export function AnnouncementsPanel(props: {
           const mine = acked.data?.has(a.id) ?? false
           const needsMine = props.mode === 'external' && a.requires_ack && props.canAck && !mine
           return (
-            <li key={a.id} className={`card sev-${a.severity}`}>
+            <li key={a.id} className={`card announcement sev-${a.severity}`}>
               <div className="row between">
                 <div>
                   <strong>{a.title}</strong> <span className={`badge ${SEV_TONE[a.severity]}`}>{SEV_LABEL[a.severity]}</span>{' '}
@@ -96,7 +96,7 @@ export function AnnouncementsPanel(props: {
                   </button>
                 )}
               </div>
-              <p className="pre">{a.body}</p>
+              <p className="pre ann-body">{a.body}</p>
               {needsMine && (
                 <button className="btn" onClick={() => void act(() => acknowledgeAnnouncement(a.id))}>
                   Enterado

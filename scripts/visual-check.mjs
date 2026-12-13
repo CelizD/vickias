@@ -67,6 +67,11 @@ const fixtures = {
     { id: 'g2', sender_id: 'u1', sender_name: 'Demo', sender_side: 'staff', body: 'Sí, avisa a vigilancia con los nombres del equipo.', created_at: iso(-0.2) },
     { id: 'g3', sender_id: 'u3', sender_name: 'Luis Gómez', sender_side: 'staff', body: 'Recuerda traer tus constancias vigentes.', created_at: iso(-0.1) },
   ],
+  announcements: [
+    { id: 'a1', title: 'Uso obligatorio de casco y chaleco en planta norte', body: 'A partir del lunes, todo el personal externo debe portar casco y chaleco reflectante dentro de la planta.\nLa vigilancia no permitirá el acceso sin ellos.', severity: 'safety', target: 'all', requires_ack: true, ack_due_on: day(5), published_at: iso(-1), archived_at: null },
+    { id: 'a2', title: 'Cambio de horario de recepción de facturas', body: 'Recibimos facturas de lunes a jueves de 9:00 a 15:00.', severity: 'important', target: 'companies', requires_ack: false, ack_due_on: null, published_at: iso(-4), archived_at: null },
+    { id: 'a3', title: 'Bienvenida al portal', body: 'Aquí encontrarás trabajos, documentos y mensajes.', severity: 'info', target: 'all', requires_ack: false, ack_due_on: null, published_at: iso(-20), archived_at: iso(-2) },
+  ],
   my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
   tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],
