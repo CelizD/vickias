@@ -80,3 +80,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - Pendiente: unir la rama de QSS, configurar los dos secretos (ver `docs/PRODUCCION.md`) y, más adelante, mover el destino al Service Desk de OPSENTIS (basta cambiar `QSS_SUPPORT_URL`).
 
 - [x] Aviso de invitación pendiente: migración 25 (`my_pending_invitations`, `accept_my_invitation`; exige correo confirmado) y banner «Aceptar invitación» en el panel, portal y onboarding.
+- [x] Rediseño del frontend: barra lateral con secciones agrupadas (escritorio), pestañas deslizables (celular), tarjetas, botones y colores unificados.

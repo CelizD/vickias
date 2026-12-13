@@ -41,6 +41,12 @@ const TABS: Array<[Tab, string]> = [
   ['soporte', 'Soporte'],
   ['plan', 'Plan y facturación'],
 ]
+const GROUPS: Array<[string, Tab[]]> = [
+  ['Operación', ['externos', 'trabajos', 'turnos', 'seguridad', 'incidentes']],
+  ['Documentos y pagos', ['documentos', 'contratos', 'facturas', 'reportes']],
+  ['Comunicación', ['mensajes', 'comunicados']],
+  ['Administración', ['evaluaciones', 'equipo', 'qss', 'soporte', 'plan']],
+]
 const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos', work: 'trabajos' }
 
 /** Panel de la empresa cliente. */
@@ -72,13 +78,18 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
         </label>
       )}
       <PlanBanner key={current.tenant.id} tenantId={current.tenant.id} />
-      <nav className="tabs">
-        {TABS.map(([key, label]) => (
-          <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
+      <div className="with-side">
+      <nav className="tabs" aria-label="Secciones">
+        {GROUPS.map(([group, keys]) => [
+          <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
+          ...keys.map((key) => (
+            <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+              {TABS.find(([k]) => k === key)?.[1]}
+            </button>
+          )),
+        ])}
       </nav>
+      <section className="side-main">
       {tab === 'externos' && <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'trabajos' && <WorkPanel key={current.tenant.id} tenantId={current.tenant.id} role={canManage ? 'staff_manage' : 'staff_view'} companies={list} />}
       {tab === 'turnos' && <ScheduleTab key={current.tenant.id} tenantId={current.tenant.id} mode="staff" canManage={canManage} companies={list} />}
@@ -107,6 +118,8 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       {tab === 'equipo' && <TeamPanel key={current.tenant.id} tenant={current.tenant} isAdmin={current.role === 'admin'} />}
       {tab === 'qss' && <QssPanel key={current.tenant.id} tenantId={current.tenant.id} isAdmin={current.role === 'admin'} canOffer={canManage} companies={list} />}
       {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} />}
+      </section>
+      </div>
     </Shell>
   )
 }
