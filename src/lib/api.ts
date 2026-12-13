@@ -978,3 +978,56 @@ export async function avatarUrl(path: string): Promise<string | null> {
   const { data, error } = await db().storage.from(AVATARS_BUCKET).createSignedUrl(path, 300)
   return error ? null : data.signedUrl
 }
+
+// ---------- Seguridad de la cuenta ----------
+
+export const PASSWORD_MIN = 10
+const PASSWORD_MAX = 72 // límite de bcrypt: más allá se ignora en silencio
+
+export function checkNewPassword(password: string, confirm: string): string | null {
+  if (password.length < PASSWORD_MIN) return `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.`
+  if (new TextEncoder().encode(password).length > PASSWORD_MAX) return `La contraseña admite hasta ${PASSWORD_MAX} caracteres.`
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) return 'Usa letras y números.'
+  if (password !== confirm) return 'Las contraseñas no coinciden.'
+  return null
+}
+
+export async function changePassword(password: string, confirm: string): Promise<void> {
+  const problem = checkNewPassword(password, confirm)
+  if (problem) throw new Error(problem)
+  const { error } = await db().auth.updateUser({ password })
+  if (error) {
+    // No se devuelve el texto técnico: se explica lo que puede hacer la persona.
+    if (/same|different/i.test(error.message)) throw new Error('La nueva contraseña debe ser distinta de la actual.')
+    if (/reauth|recent|session/i.test(error.message)) throw new Error('Por seguridad, cierra sesión, vuelve a entrar y reintenta.')
+    throw new Error('No se pudo cambiar la contraseña. Intenta de nuevo.')
+  }
+}
+
+/** Invalida la sesión en todos los dispositivos (también esta). */
+export async function signOutEverywhere(): Promise<void> {
+  const { error } = await db().auth.signOut({ scope: 'global' })
+  if (error) throw new Error('No se pudieron cerrar las sesiones. Intenta de nuevo.')
+}
+
+export async function requestAccountDeletion(reason: string): Promise<void> {
+  if (reason.trim().length > 500) throw new Error('El motivo admite hasta 500 caracteres.')
+  const { error } = await db().rpc('request_account_deletion', { p_reason: reason })
+  fail(error)
+}
+export async function cancelAccountDeletion(): Promise<void> {
+  const { error } = await db().rpc('cancel_account_deletion')
+  fail(error)
+}
+/** Fecha de la solicitud pendiente, o null si no hay. */
+export async function myDeletionRequest(): Promise<string | null> {
+  const { data, error } = await db().rpc('my_deletion_request')
+  fail(error)
+  return (data as string | null) ?? null
+}
+export interface DeletionRequest { id: string; email: string; reason: string; requested_at: string }
+export async function operatorDeletionRequests(): Promise<DeletionRequest[]> {
+  const { data, error } = await db().rpc('operator_list_deletion_requests')
+  fail(error)
+  return (data ?? []) as DeletionRequest[]
+}

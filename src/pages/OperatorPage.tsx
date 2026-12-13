@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ErrorNote, Shell } from '../components/Shell'
-import { isPlatformOperator, operatorOverview, operatorPlans, operatorUpdatePlan, operatorUpdateSubscription } from '../lib/api'
+import { isPlatformOperator, operatorDeletionRequests, operatorOverview, operatorPlans, operatorUpdatePlan, operatorUpdateSubscription } from '../lib/api'
 import type { OperatorPlan, OperatorTenant } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
@@ -88,6 +88,7 @@ export function OperatorPage() {
   const op = useAsync(isPlatformOperator, [])
   const tenants = useAsync(() => (op.data ? operatorOverview() : Promise.resolve([])), [op.data])
   const plans = useAsync(() => (op.data ? operatorPlans() : Promise.resolve([])), [op.data])
+  const deletions = useAsync(() => (op.data ? operatorDeletionRequests() : Promise.resolve([])), [op.data])
 
   if (op.loading) return <main className="center">Cargando…</main>
   if (!op.data) {
@@ -100,11 +101,27 @@ export function OperatorPage() {
   }
   return (
     <Shell title="Consola del operador" subtitle="Empresas, planes y precios">
-      <ErrorNote message={tenants.error ?? plans.error} />
+      <ErrorNote message={tenants.error ?? plans.error ?? deletions.error} />
       <h2>Empresas</h2>
       <ul className="cards">
         {(tenants.data ?? []).map((t) => <TenantRow key={t.tenant_id} t={t} plans={plans.data ?? []} onSaved={tenants.reload} />)}
       </ul>
+      <h2>Solicitudes de baja de cuenta</h2>
+      {(deletions.data ?? []).length === 0 ? (
+        <p className="muted">No hay solicitudes pendientes.</p>
+      ) : (
+        <>
+          <p className="muted">Para atenderlas: Supabase → Authentication → Users → elimina al usuario. Su perfil y sus datos personales se borran en cascada.</p>
+          <ul className="list">
+            {(deletions.data ?? []).map((d) => (
+              <li key={d.id}>
+                <span><strong>{d.email || '(sin correo)'}</strong> <span className="muted">{d.reason || 'Sin motivo'}</span></span>
+                <span className="muted">{new Date(d.requested_at).toLocaleDateString()}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h2>Planes</h2>
       <ul className="cards">{(plans.data ?? []).map((p) => <PlanRow key={p.code} p={p} onSaved={plans.reload} />)}</ul>
     </Shell>

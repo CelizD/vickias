@@ -7,10 +7,17 @@ const h = vi.hoisted(() => ({
   removed: [] as string[][],
   uploadError: null as { message: string } | null,
   user: { id: 'me' } as { id: string } | null,
+  updateUser: [] as unknown[],
+  authError: null as { message: string } | null,
+  signOutArgs: [] as unknown[],
 }))
 vi.mock('../src/lib/supabase', () => ({
   supabase: {
-    auth: { getUser: async () => ({ data: { user: h.user }, error: null }) },
+    auth: {
+      getUser: async () => ({ data: { user: h.user }, error: null }),
+      updateUser: async (a: unknown) => { h.updateUser.push(a); return { error: h.authError } },
+      signOut: async (a: unknown) => { h.signOutArgs.push(a); return { error: h.authError } },
+    },
     rpc: async (name: string, args: unknown) => {
       h.rpcCalls.push([name, args])
       return h.rpcResult[name] ?? { data: null, error: null }
@@ -24,7 +31,7 @@ vi.mock('../src/lib/supabase', () => ({
     },
   },
 }))
-import { avatarUrl, checkAvatarFile, checkProfileFields, getMyProfile, removeAvatar, updateMyProfile, uploadAvatar } from '../src/lib/api'
+import { avatarUrl, cancelAccountDeletion, changePassword, checkAvatarFile, checkNewPassword, myDeletionRequest, operatorDeletionRequests, requestAccountDeletion, signOutEverywhere, checkProfileFields, getMyProfile, removeAvatar, updateMyProfile, uploadAvatar } from '../src/lib/api'
 
 const ok = { fullName: 'Ana Pérez', phone: '+52 55 1234', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '555 000' }
 const file = (type: string, size: number) => ({ type, size }) as unknown as File
@@ -36,6 +43,9 @@ beforeEach(() => {
   h.removed.length = 0
   h.uploadError = null
   h.user = { id: 'me' }
+  h.updateUser.length = 0
+  h.signOutArgs.length = 0
+  h.authError = null
 })
 
 describe('perfil: datos', () => {
@@ -118,5 +128,61 @@ describe('perfil: foto', () => {
     expect(await avatarUrl('')).toBeNull()
     expect(await avatarUrl('me/a.png')).toBe('https://s/me/a.png')
     expect(await avatarUrl('bad')).toBeNull()
+  })
+})
+
+describe('seguridad de la cuenta', () => {
+  it('valida la contraseña nueva', () => {
+    expect(checkNewPassword('abcdefgh12', 'abcdefgh12')).toBeNull()
+    expect(checkNewPassword('abcdefg12', 'abcdefg12')).toContain('al menos 10') // 9
+    expect(checkNewPassword('abcdefghij', 'abcdefghij')).toContain('letras y números')
+    expect(checkNewPassword('1234567890', '1234567890')).toContain('letras y números')
+    expect(checkNewPassword('abcdefgh12', 'abcdefgh13')).toContain('no coinciden')
+    expect(checkNewPassword('a1' + 'x'.repeat(70), 'a1' + 'x'.repeat(70))).toBeNull() // 72
+    expect(checkNewPassword('a1' + 'x'.repeat(71), 'a1' + 'x'.repeat(71))).toContain('hasta 72')
+    expect(checkNewPassword('á1' + 'é'.repeat(35), 'á1' + 'é'.repeat(35))).toContain('hasta 72') // bytes, no letras
+  })
+  it('cambia la contraseña con Supabase Auth', async () => {
+    await changePassword('abcdefgh12', 'abcdefgh12')
+    expect(h.updateUser).toEqual([{ password: 'abcdefgh12' }])
+  })
+  it('no llama a Supabase si no pasa la validación', async () => {
+    await expect(changePassword('corta1', 'corta1')).rejects.toThrow()
+    expect(h.updateUser).toHaveLength(0)
+  })
+  it('traduce los errores y no devuelve texto técnico', async () => {
+    h.authError = { message: 'New password should be different from the old password.' }
+    await expect(changePassword('abcdefgh12', 'abcdefgh12')).rejects.toThrow('distinta de la actual')
+    h.authError = { message: 'Reauthentication needed' }
+    await expect(changePassword('abcdefgh12', 'abcdefgh12')).rejects.toThrow('vuelve a entrar')
+    h.authError = { message: 'secreto-interno-xyz' }
+    const e = await changePassword('abcdefgh12', 'abcdefgh12').catch((x: Error) => x)
+    expect((e as Error).message).toContain('No se pudo cambiar')
+    expect((e as Error).message).not.toContain('secreto-interno')
+  })
+  it('cierra sesión en todos los dispositivos (alcance global)', async () => {
+    await signOutEverywhere()
+    expect(h.signOutArgs).toEqual([{ scope: 'global' }])
+    h.authError = { message: 'x' }
+    await expect(signOutEverywhere()).rejects.toThrow('No se pudieron cerrar')
+  })
+  it('solicitud de baja: pedir, retirar, consultar y listar', async () => {
+    await requestAccountDeletion('ya no trabajo aquí')
+    await cancelAccountDeletion()
+    h.rpcResult.my_deletion_request = { data: '2026-12-13T10:00:00Z', error: null }
+    expect(await myDeletionRequest()).toBe('2026-12-13T10:00:00Z')
+    h.rpcResult.my_deletion_request = { data: null, error: null }
+    expect(await myDeletionRequest()).toBeNull()
+    h.rpcResult.operator_list_deletion_requests = { data: [{ id: '1', email: 'a@b.c', reason: '', requested_at: 'x' }], error: null }
+    expect(await operatorDeletionRequests()).toHaveLength(1)
+    expect(h.rpcCalls.map((c) => c[0])).toEqual(['request_account_deletion', 'cancel_account_deletion', 'my_deletion_request', 'my_deletion_request', 'operator_list_deletion_requests'])
+    expect(h.rpcCalls[0][1]).toEqual({ p_reason: 'ya no trabajo aquí' })
+  })
+  it('motivo demasiado largo no llega al servidor', async () => {
+    h.rpcCalls.length = 0
+    await expect(requestAccountDeletion('x'.repeat(501))).rejects.toThrow('500')
+    expect(h.rpcCalls).toHaveLength(0)
+    await requestAccountDeletion('x'.repeat(500))
+    expect(h.rpcCalls).toHaveLength(1)
   })
 })

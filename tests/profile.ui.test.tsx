@@ -5,10 +5,12 @@ import { Shell } from '../src/components/Shell'
 
 const a = vi.hoisted(() => ({
   getMyProfile: vi.fn(), updateMyProfile: vi.fn(), uploadAvatar: vi.fn(), removeAvatar: vi.fn(), avatarUrl: vi.fn(), loadContext: vi.fn(),
+  changePassword: vi.fn(), signOutEverywhere: vi.fn(), requestAccountDeletion: vi.fn(), cancelAccountDeletion: vi.fn(), myDeletionRequest: vi.fn(),
+  signOutSpy: vi.fn(),
 }))
-vi.mock('../src/lib/api', () => ({ exportMyData: vi.fn(), ...a }))
+vi.mock('../src/lib/api', () => ({ exportMyData: vi.fn(), PASSWORD_MIN: 10, ...a }))
 vi.mock('../src/lib/auth', () => ({
-  useAuth: () => ({ session: { user: { id: 'me', email: 'yo@example.com' } }, signOut: vi.fn() }),
+  useAuth: () => ({ session: { user: { id: 'me', email: 'yo@example.com' } }, signOut: a.signOutSpy }),
 }))
 
 const profile = { id: 'me', email: 'yo@example.com', fullName: 'Ana', phone: '555', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '777', avatarPath: '' }
@@ -17,6 +19,7 @@ beforeEach(() => {
   a.getMyProfile.mockResolvedValue(profile)
   a.avatarUrl.mockResolvedValue(null)
   a.loadContext.mockResolvedValue({ tenants: [], externals: [] })
+  a.myDeletionRequest.mockResolvedValue(null)
 })
 afterEach(() => {
   cleanup()
@@ -138,5 +141,88 @@ describe('Mi perfil: organizaciones', () => {
     await open()
     fireEvent.click(screen.getByRole('button', { name: 'Mis organizaciones' }))
     expect((await screen.findByRole('alert')).textContent).toContain('No se pudieron cargar')
+  })
+})
+
+describe('Mi perfil: seguridad', () => {
+  async function security() {
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: 'Seguridad' }))
+    await waitFor(() => expect(a.myDeletionRequest).toHaveBeenCalled())
+  }
+  it('cambia la contraseña y limpia los campos', async () => {
+    a.changePassword.mockResolvedValue(undefined)
+    await security()
+    const [n1, n2] = screen.getAllByLabelText(/contraseña/i) as HTMLInputElement[]
+    fireEvent.change(n1, { target: { value: 'abcdefgh12' } })
+    fireEvent.change(n2, { target: { value: 'abcdefgh12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
+    await waitFor(() => expect(a.changePassword).toHaveBeenCalledWith('abcdefgh12', 'abcdefgh12'))
+    expect((await screen.findByRole('status')).textContent).toContain('Contraseña actualizada')
+    expect(n1.value).toBe('')
+    expect(n2.value).toBe('')
+  })
+  it('muestra el error al cambiar la contraseña y conserva lo escrito', async () => {
+    a.changePassword.mockRejectedValue(new Error('Las contraseñas no coinciden.'))
+    await security()
+    const [n1] = screen.getAllByLabelText(/contraseña/i) as HTMLInputElement[]
+    fireEvent.change(n1, { target: { value: 'abcdefgh12' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('no coinciden')
+    expect(n1.value).toBe('abcdefgh12')
+  })
+  it('el botón de cambiar contraseña está desactivado si no hay nada escrito', async () => {
+    await security()
+    expect((screen.getByRole('button', { name: 'Cambiar contraseña' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+  it('cerrar sesión en todos los dispositivos también sale de esta', async () => {
+    a.signOutEverywhere.mockResolvedValue(undefined)
+    await security()
+    fireEvent.click(screen.getByRole('button', { name: /todos los dispositivos/ }))
+    await waitFor(() => expect(a.signOutSpy).toHaveBeenCalled())
+    expect(a.signOutEverywhere).toHaveBeenCalled()
+  })
+  it('si falla cerrar las sesiones, avisa y no sale', async () => {
+    a.signOutEverywhere.mockRejectedValue(new Error('No se pudieron cerrar las sesiones. Intenta de nuevo.'))
+    await security()
+    fireEvent.click(screen.getByRole('button', { name: /todos los dispositivos/ }))
+    expect((await screen.findByRole('alert')).textContent).toContain('No se pudieron cerrar')
+    expect(a.signOutSpy).not.toHaveBeenCalled()
+  })
+  it('pedir la baja exige confirmar y envía el motivo', async () => {
+    a.requestAccountDeletion.mockResolvedValue(undefined)
+    await security()
+    expect(a.requestAccountDeletion).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir la baja de mi cuenta' }))
+    expect(a.requestAccountDeletion).not.toHaveBeenCalled() // todavía solo pide confirmación
+    fireEvent.change(screen.getByLabelText(/Motivo/), { target: { value: 'me voy' } })
+    a.myDeletionRequest.mockResolvedValue('2026-12-13T10:00:00Z')
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, pedir la baja' }))
+    await waitFor(() => expect(a.requestAccountDeletion).toHaveBeenCalledWith('me voy'))
+    expect(await screen.findByRole('button', { name: 'Retirar la solicitud' })).toBeTruthy()
+  })
+  it('"No, volver" cancela la confirmación sin enviar nada', async () => {
+    await security()
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir la baja de mi cuenta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'No, volver' }))
+    expect(a.requestAccountDeletion).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Pedir la baja de mi cuenta' })).toBeTruthy()
+  })
+  it('con solicitud pendiente permite retirarla', async () => {
+    a.myDeletionRequest.mockResolvedValue('2026-12-13T10:00:00Z')
+    a.cancelAccountDeletion.mockResolvedValue(undefined)
+    await security()
+    expect(screen.queryByRole('button', { name: 'Pedir la baja de mi cuenta' })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: 'Retirar la solicitud' }))
+    await waitFor(() => expect(a.cancelAccountDeletion).toHaveBeenCalled())
+    expect(await screen.findByRole('button', { name: 'Pedir la baja de mi cuenta' })).toBeTruthy()
+  })
+  it('si falla pedir la baja, lo dice y deja la confirmación abierta', async () => {
+    a.requestAccountDeletion.mockRejectedValue(new Error('No se pudo enviar la solicitud.'))
+    await security()
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir la baja de mi cuenta' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, pedir la baja' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('No se pudo enviar')
+    expect(screen.getByRole('button', { name: 'Sí, pedir la baja' })).toBeTruthy()
   })
 })

@@ -1,6 +1,9 @@
 import type { ChangeEvent, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
-import { avatarUrl, getMyProfile, loadContext, removeAvatar, updateMyProfile, uploadAvatar, type ProfileFields } from '../lib/api'
+import {
+  avatarUrl, cancelAccountDeletion, changePassword, getMyProfile, loadContext, myDeletionRequest, removeAvatar, requestAccountDeletion,
+  signOutEverywhere, updateMyProfile, uploadAvatar, PASSWORD_MIN, type ProfileFields,
+} from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { EXT_ROLE_LABEL, TENANT_ROLE_LABEL } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
@@ -164,6 +167,126 @@ function DataTab() {
   )
 }
 
+function SecurityTab() {
+  const { signOut } = useAuth()
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [pwMsg, setPwMsg] = useState<Msg>(null)
+  const [sessMsg, setSessMsg] = useState<Msg>(null)
+  const [busy, setBusy] = useState(false)
+  const [asked, setAsked] = useState<string | null | undefined>(undefined) // undefined = cargando
+  const [reason, setReason] = useState('')
+  const [delMsg, setDelMsg] = useState<Msg>(null)
+  const [confirming, setConfirming] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    myDeletionRequest().then((d) => alive && setAsked(d)).catch(() => { if (alive) { setAsked(null); setDelMsg({ ok: false, text: 'No se pudo consultar tu solicitud de baja.' }) } })
+    return () => { alive = false }
+  }, [])
+
+  async function savePassword(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setPwMsg(null)
+    try {
+      await changePassword(pw, pw2)
+      setPw('')
+      setPw2('')
+      setPwMsg({ ok: true, text: 'Contraseña actualizada.' })
+    } catch (err) {
+      setPwMsg({ ok: false, text: err instanceof Error ? err.message : 'No se pudo cambiar la contraseña.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function everywhere() {
+    setBusy(true)
+    setSessMsg(null)
+    try {
+      await signOutEverywhere()
+      await signOut()
+    } catch (err) {
+      setSessMsg({ ok: false, text: err instanceof Error ? err.message : 'No se pudieron cerrar las sesiones.' })
+      setBusy(false)
+    }
+  }
+  async function askDeletion() {
+    setBusy(true)
+    setDelMsg(null)
+    try {
+      await requestAccountDeletion(reason)
+      setAsked(await myDeletionRequest())
+      setConfirming(false)
+      setDelMsg({ ok: true, text: 'Solicitud enviada. Un operador la revisará.' })
+    } catch (err) {
+      setDelMsg({ ok: false, text: err instanceof Error ? err.message : 'No se pudo enviar la solicitud.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function cancelDeletion() {
+    setBusy(true)
+    setDelMsg(null)
+    try {
+      await cancelAccountDeletion()
+      setAsked(null)
+      setDelMsg({ ok: true, text: 'Solicitud retirada.' })
+    } catch {
+      setDelMsg({ ok: false, text: 'No se pudo retirar la solicitud.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div>
+      <h3>Cambiar contraseña</h3>
+      <form onSubmit={(e) => void savePassword(e)}>
+        <label>
+          Nueva contraseña
+          <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        </label>
+        <label>
+          Repite la nueva contraseña
+          <input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} />
+        </label>
+        <p className="muted">Mínimo {PASSWORD_MIN} caracteres, con letras y números.</p>
+        <Note msg={pwMsg} />
+        <button className="btn" disabled={busy || !pw}>Cambiar contraseña</button>
+      </form>
+
+      <h3>Sesiones</h3>
+      <p className="muted">Cierra la sesión en todos tus dispositivos, también en este. Úsalo si perdiste un teléfono o crees que alguien entró a tu cuenta.</p>
+      <Note msg={sessMsg} />
+      <button type="button" className="btn ghost" disabled={busy} onClick={() => void everywhere()}>Cerrar sesión en todos los dispositivos</button>
+
+      <h3>Eliminar mi cuenta</h3>
+      {asked === undefined ? (
+        <p className="muted">Cargando…</p>
+      ) : asked ? (
+        <>
+          <p>Pediste la baja el {new Date(asked).toLocaleDateString()}. Un operador la revisará; mientras tanto tu cuenta sigue activa.</p>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => void cancelDeletion()}>Retirar la solicitud</button>
+        </>
+      ) : confirming ? (
+        <>
+          <p className="muted">Se borrarán tu perfil y tu acceso. Los registros de trabajo y documentos de las empresas pueden conservarse por obligaciones legales.</p>
+          <label>
+            Motivo (opcional)
+            <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <button type="button" className="btn danger" disabled={busy} onClick={() => void askDeletion()}>Sí, pedir la baja</button>{' '}
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => setConfirming(false)}>No, volver</button>
+        </>
+      ) : (
+        <button type="button" className="btn ghost" onClick={() => setConfirming(true)}>Pedir la baja de mi cuenta</button>
+      )}
+      <Note msg={delMsg} />
+    </div>
+  )
+}
+
 function OrganizationsTab() {
   const { session } = useAuth()
   const uid = session?.user.id ?? ''
@@ -191,15 +314,16 @@ function OrganizationsTab() {
 }
 
 export function ProfilePanel({ onClose }: { onClose: () => void }) {
-  const [tab, setTab] = useState<'datos' | 'organizaciones'>('datos')
+  const [tab, setTab] = useState<'datos' | 'organizaciones' | 'seguridad'>('datos')
   return (
     <section className="card" aria-label="Mi perfil">
       <h2>Mi perfil</h2>
       <nav className="tabs">
         <button type="button" className={tab === 'datos' ? 'active' : ''} onClick={() => setTab('datos')}>Mis datos</button>
         <button type="button" className={tab === 'organizaciones' ? 'active' : ''} onClick={() => setTab('organizaciones')}>Mis organizaciones</button>
+        <button type="button" className={tab === 'seguridad' ? 'active' : ''} onClick={() => setTab('seguridad')}>Seguridad</button>
       </nav>
-      {tab === 'datos' ? <DataTab /> : <OrganizationsTab />}
+      {tab === 'datos' ? <DataTab /> : tab === 'organizaciones' ? <OrganizationsTab /> : <SecurityTab />}
       <p><button type="button" className="btn ghost" onClick={onClose}>Cerrar</button></p>
     </section>
   )
