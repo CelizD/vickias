@@ -13,6 +13,7 @@ import { IncidentsPanel } from '../components/IncidentsPanel'
 import { ContractsPanel } from '../components/ContractsPanel'
 import { BillingDocsPanel } from '../components/BillingDocsPanel'
 import { ReportsPanel } from '../components/ReportsPanel'
+import { ScheduleTab } from '../components/SchedulePanel'
 import { SafetyPanel } from '../components/SafetyPanel'
 import { WorkPanel } from '../components/WorkPanel'
 import { TeamPanel } from '../components/TeamPanel'
@@ -20,10 +21,11 @@ import { listCompanies } from '../lib/api'
 import type { TenantMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'externos' | 'seguridad' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'evaluaciones' | 'incidentes' | 'contratos' | 'facturas' | 'reportes' | 'plan' | 'qss'
+type Tab = 'externos' | 'seguridad' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'evaluaciones' | 'incidentes' | 'contratos' | 'facturas' | 'turnos' | 'reportes' | 'plan' | 'qss'
 const TABS: Array<[Tab, string]> = [
   ['externos', 'Externos'],
   ['trabajos', 'Trabajos'],
+  ['turnos', 'Turnos'],
   ['documentos', 'Documentos'],
   ['seguridad', 'Seguridad'],
   ['mensajes', 'Mensajes'],
@@ -77,6 +79,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       </nav>
       {tab === 'externos' && <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'trabajos' && <WorkPanel key={current.tenant.id} tenantId={current.tenant.id} role={canManage ? 'staff_manage' : 'staff_view'} companies={list} />}
+      {tab === 'turnos' && <ScheduleTab key={current.tenant.id} tenantId={current.tenant.id} mode="staff" canManage={canManage} companies={list} />}
       {tab === 'seguridad' && <SafetyPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} initialCode={verifyCode} />}
       {tab === 'reportes' && <ReportsPanel key={current.tenant.id} tenantId={current.tenant.id} tenantName={current.tenant.name} />}
       {tab === 'facturas' && <BillingDocsPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} canSubmit={false} />}

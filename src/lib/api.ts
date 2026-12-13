@@ -1,6 +1,7 @@
 import { cacheGet, cacheSet } from './cache'
 import { buildStoragePath, safeFileName, validateAttachment, validateFile } from './documents'
 import { isNetworkError } from './offlineQueue'
+import { checkAvailability, checkShift, type AvailabilityKind, type ScheduleEntry } from './schedule'
 import { supabase } from './supabase'
 import type {
   AccessCheck,
@@ -1443,4 +1444,38 @@ export async function attachmentUrl(row: Pick<AttachmentRow, 'file_path' | 'file
   const { data, error } = await db().storage.from(ATTACH_BUCKET).createSignedUrl(row.file_path, 60, { download: row.file_name })
   if (error || !data) throw new Error('No se pudo abrir el archivo.')
   return data.signedUrl
+}
+
+// ---------------------------------------------------------------------------
+// Turnos y disponibilidad
+// ---------------------------------------------------------------------------
+export async function listSchedule(tenantId: string, from: string, to: string): Promise<ScheduleEntry[]> {
+  const { data, error } = await db().rpc('list_schedule', { p_tenant: tenantId, p_from: from, p_to: to })
+  fail(error)
+  return (data ?? []) as ScheduleEntry[]
+}
+export interface ShiftInput { memberId: string; start: string; end: string; workId?: string | null; location?: string; notes?: string }
+export async function createShift(i: ShiftInput): Promise<string> {
+  const problem = checkShift(i)
+  if (problem) throw new Error(problem)
+  const { data, error } = await db().rpc('create_shift', {
+    p_member: i.memberId, p_starts: i.start, p_ends: i.end, p_work: i.workId ?? null, p_location: i.location ?? '', p_notes: i.notes ?? '',
+  })
+  fail(error)
+  return data as string
+}
+export async function cancelShift(id: string, reason: string): Promise<void> {
+  const { error } = await db().rpc('cancel_shift', { p_shift: id, p_reason: reason })
+  fail(error)
+}
+export async function addAvailability(i: { memberId: string; from: string; to: string; kind: AvailabilityKind; note?: string }): Promise<{ id: string; affected_shifts: number }> {
+  const problem = checkAvailability(i)
+  if (problem) throw new Error(problem)
+  const { data, error } = await db().rpc('add_availability_block', { p_member: i.memberId, p_from: i.from, p_to: i.to, p_kind: i.kind, p_note: i.note ?? '' })
+  fail(error)
+  return data as { id: string; affected_shifts: number }
+}
+export async function removeAvailability(id: string): Promise<void> {
+  const { error } = await db().rpc('remove_availability_block', { p_block: id })
+  fail(error)
 }

@@ -23,7 +23,7 @@ describe('supabase/setup_completo.sql', () => {
     await db.exec(AUTH_STUB)
     await db.exec(setup)
     const t = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'`)
-    expect(t.rows[0].n).toBe(49)
+    expect(t.rows[0].n).toBe(51)
     const noRls = await db.query(`SELECT 1 FROM pg_tables WHERE schemaname='public' AND NOT rowsecurity`)
     expect(noRls.rows).toHaveLength(0)
     await db.close()

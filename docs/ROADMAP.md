@@ -48,3 +48,12 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Cada reporte se descarga también en PDF (A4, horizontal si tiene más de 6 columnas): título, empresa, rango de fechas, fecha de generación, total de filas, encabezado repetido en cada página y numeración "Página X de Y".
 - [x] Se genera en el navegador (jsPDF + autotable), cargados solo al pedir el PDF; el paquete principal no crece.
 - Límite: la fuente estándar cubre español y Latin-1; otros alfabetos o emojis salen como "?". Sin gráficas ni logotipo todavía.
+
+## Fase 15: Turnos y disponibilidad
+
+- [x] Migración 21: turnos (entrada/salida en hora local del sitio, hasta 16 h, pueden cruzar la medianoche) y periodos "no disponible" (vacaciones, incapacidad, capacitación, otro).
+- [x] Turnos: los programa y cancela el personal (admin/coordinador) o el responsable del proveedor; no se cruzan entre sí ni caen en días no disponibles; la persona recibe aviso.
+- [x] No disponible: lo registra la propia persona o su responsable. Si ya tiene turnos en esas fechas se avisa al personal (sin decir el motivo) y se marca el conflicto.
+- [x] Privacidad: el personal de la empresa cliente ve solo "no disponible" y fechas; el motivo y la nota (p. ej. incapacidad) los ven solo la persona y su responsable.
+- [x] Pestaña "Turnos" con agenda semanal para el personal, el responsable, el técnico y el lector. Incluido en la exportación de datos personales y en la retención (turnos 2 años, periodos 1 año).
+- Pendiente: avisar al asignar un trabajo a alguien no disponible, turnos recurrentes, intercambio de turnos.
