@@ -3,7 +3,7 @@
 -- 1) Debe devolver 0 filas: ninguna tabla pública sin seguridad por filas (RLS).
 select tablename from pg_tables where schemaname = 'public' and not rowsecurity;
 
--- 2) Debe devolver 41 (tablas creadas).
+-- 2) Debe devolver 43 (tablas creadas).
 select count(*) as tablas from pg_tables where schemaname = 'public';
 
 -- 3) Debe devolver 3 filas (todas con public = false): los buckets privados de archivos.

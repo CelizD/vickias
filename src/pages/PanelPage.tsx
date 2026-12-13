@@ -9,6 +9,7 @@ import { NotificationsBell, type NavTarget } from '../components/NotificationsBe
 import { Shell } from '../components/Shell'
 import { QssPanel } from '../components/QssPanel'
 import { RatingsPanel } from '../components/RatingsPanel'
+import { IncidentsPanel } from '../components/IncidentsPanel'
 import { SafetyPanel } from '../components/SafetyPanel'
 import { WorkPanel } from '../components/WorkPanel'
 import { TeamPanel } from '../components/TeamPanel'
@@ -16,7 +17,7 @@ import { listCompanies } from '../lib/api'
 import type { TenantMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'externos' | 'seguridad' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'evaluaciones' | 'plan' | 'qss'
+type Tab = 'externos' | 'seguridad' | 'documentos' | 'trabajos' | 'mensajes' | 'comunicados' | 'equipo' | 'evaluaciones' | 'incidentes' | 'plan' | 'qss'
 const TABS: Array<[Tab, string]> = [
   ['externos', 'Externos'],
   ['trabajos', 'Trabajos'],
@@ -24,6 +25,7 @@ const TABS: Array<[Tab, string]> = [
   ['seguridad', 'Seguridad'],
   ['mensajes', 'Mensajes'],
   ['comunicados', 'Comunicados'],
+  ['incidentes', 'Incidentes'],
   ['evaluaciones', 'Evaluaciones'],
   ['equipo', 'Equipo'],
   ['qss', 'QSS'],
@@ -70,6 +72,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       {tab === 'externos' && <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'trabajos' && <WorkPanel key={current.tenant.id} tenantId={current.tenant.id} role={canManage ? 'staff_manage' : 'staff_view'} companies={list} />}
       {tab === 'seguridad' && <SafetyPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} initialCode={verifyCode} />}
+      {tab === 'incidentes' && <IncidentsPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} canReport={canManage} companies={list} />}
       {tab === 'evaluaciones' && <RatingsPanel key={current.tenant.id} tenantId={current.tenant.id} canManage={canManage} />}
       {tab === 'documentos' && <DocumentsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'mensajes' && (

@@ -1124,3 +1124,58 @@ export async function listWorkRatings(tenantId: string, companyId?: string): Pro
   fail(error)
   return (data ?? []) as WorkRating[]
 }
+
+// ---- Incidentes y accidentes ----
+export const INCIDENT_KINDS = { injury: 'Lesión', near_miss: 'Casi accidente', property_damage: 'Daño a la propiedad', environmental: 'Ambiental', other: 'Otro' } as const
+export const INCIDENT_SEVERITIES = { low: 'Baja', medium: 'Media', high: 'Alta', critical: 'Crítica' } as const
+export const INCIDENT_STATUSES = { open: 'Abierto', investigating: 'En investigación', closed: 'Cerrado' } as const
+export type IncidentKind = keyof typeof INCIDENT_KINDS
+export type IncidentSeverity = keyof typeof INCIDENT_SEVERITIES
+export type IncidentStatus = keyof typeof INCIDENT_STATUSES
+export interface IncidentInput { kind: IncidentKind; severity: IncidentSeverity; title: string; description: string; location: string; occurredAt: string; companyId?: string | null; workId?: string | null }
+export interface IncidentRow { id: string; title: string; kind: IncidentKind; severity: IncidentSeverity; status: IncidentStatus; location: string; occurred_at: string; company_id: string | null; company_name: string | null; reporter: string; created_at: string }
+export interface IncidentDetail {
+  id: string; title: string; kind: IncidentKind; severity: IncidentSeverity; status: IncidentStatus; description: string; location: string
+  occurred_at: string; closed_at: string | null; company_name: string | null; work_title: string | null; reporter: string | null
+  updates: Array<{ kind: 'note' | 'status'; body: string; created_at: string; author: string | null }>
+}
+
+export function checkIncident(i: IncidentInput): string | null {
+  const title = i.title.trim()
+  if (title.length < 3 || title.length > 160) return 'El título debe tener entre 3 y 160 caracteres.'
+  if (!i.occurredAt || Number.isNaN(new Date(i.occurredAt).getTime())) return 'Indica cuándo ocurrió.'
+  if (new Date(i.occurredAt).getTime() > Date.now() + 3_600_000) return 'La fecha del incidente no puede ser futura.'
+  if (i.description.length > 4000) return 'La descripción admite hasta 4000 caracteres.'
+  if (i.location.length > 200) return 'El lugar admite hasta 200 caracteres.'
+  return null
+}
+export async function reportIncident(tenantId: string, i: IncidentInput): Promise<string> {
+  const problem = checkIncident(i)
+  if (problem) throw new Error(problem)
+  const { data, error } = await db().rpc('report_incident', {
+    p_tenant: tenantId, p_company: i.companyId ?? null, p_work: i.workId ?? null, p_kind: i.kind, p_severity: i.severity,
+    p_title: i.title, p_description: i.description, p_location: i.location, p_occurred_at: new Date(i.occurredAt).toISOString(),
+  })
+  fail(error)
+  return data as string
+}
+export async function listIncidents(tenantId: string, status?: IncidentStatus): Promise<IncidentRow[]> {
+  const { data, error } = await db().rpc('list_incidents', { p_tenant: tenantId, p_status: status ?? null })
+  fail(error)
+  return (data ?? []) as IncidentRow[]
+}
+export async function incidentDetail(id: string): Promise<IncidentDetail> {
+  const { data, error } = await db().rpc('incident_detail', { p_incident: id })
+  fail(error)
+  return data as IncidentDetail
+}
+export async function addIncidentUpdate(id: string, body: string): Promise<void> {
+  if (!body.trim()) throw new Error('Escribe la nota.')
+  const { error } = await db().rpc('add_incident_update', { p_incident: id, p_body: body })
+  fail(error)
+}
+export async function setIncidentStatus(id: string, status: IncidentStatus, note: string): Promise<void> {
+  if (status === 'closed' && note.trim().length < 3) throw new Error('Para cerrar escribe cómo se resolvió.')
+  const { error } = await db().rpc('set_incident_status', { p_incident: id, p_status: status, p_note: note })
+  fail(error)
+}
