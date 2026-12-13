@@ -663,3 +663,21 @@ table.schedule-grid { min-width: 0; }
 /* Portal del proveedor */
 .portal-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 0.75rem 1rem; margin: 0.5rem 0 1rem; }
 .portal-head .who-block > strong { font-size: 1.05rem; }
+
+/* Ficha del técnico */
+.tech-card { border-top: 4px solid var(--line); }
+.tech-card.is-apt { border-top-color: #2e9e5b; }
+.tech-card.not-apt { border-top-color: #d64545; }
+.tech-head { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.tech-head h3 { margin: 0; font-size: 1.25rem; }
+.tech-photo { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; }
+.tech-initial { background: var(--brand-soft); color: var(--brand-dark); display: grid; place-items: center; font-size: 1.6rem; font-weight: 700; }
+.tech-info { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1.25rem; margin: 1rem 0; align-items: baseline; }
+.tech-info > dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0; }
+.tech-info > dd { margin: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.tech-card h4 { margin: 1rem 0 0.4rem; }
+.tech-card h4 .muted { font-weight: 400; font-size: 0.85rem; }
+.list li:has(> .tech-card), .cards > li:has(> .tech-card) { padding: 0; border: 0; background: none; box-shadow: none; }
+.tech-head { flex-wrap: nowrap; }
+.tech-head > div { min-width: 0; }
+@media (max-width: 640px) { .tech-photo { width: 56px; height: 56px; } .tech-initial { font-size: 1.3rem; } }

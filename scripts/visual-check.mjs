@@ -104,7 +104,7 @@ const fixtures = {
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],
   notifications: [{ id: 'a1', kind: 'work', title: LONG, body: '', target: 'work', entity_id: null, read_at: null, created_at: iso(-1) }],
 }
-const externalFixtures = { ...fixtures, tenant_members: [], external_members: [{ id: 'm1', role: 'ext_admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' }, external_companies: { id: 'c1', name: 'Servicios Industriales del Norte S.A. de C.V.' } }] }
+const externalFixtures = { ...fixtures, tenant_members: [], technician_card: { member: { id: 'e2', role: 'ext_technician', status: 'active', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.' }, profile: { full_name: 'Luis Gómez Hernández', email: 'luis.gomez.hernandez@proveedor-ejemplo.com.mx', phone: '5512345678', job_title: 'Técnico electromecánico', avatar_path: '', skills: ['Soldadura', 'Electricidad', 'Neumática'], years_experience: 8 }, apt: false, documents: [{ type_name: 'IMSS', state: 'valid', expires_on: day(120) }, { type_name: 'Constancia de habilidades DC-3', state: 'expiring', expires_on: day(9) }, { type_name: 'Licencia de manejo', state: 'expired', expires_on: day(-4) }], courses: [{ title: 'Trabajo en alturas', required: true, state: 'valid', expires_at: iso(200) }, { title: 'Bloqueo y etiquetado', required: true, state: 'missing', expires_at: null }] }, external_members: [...fixtures.external_members, { id: 'm1', role: 'ext_admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' }, external_companies: { id: 'c1', name: 'Servicios Industriales del Norte S.A. de C.V.' } }] }
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' }
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
@@ -250,6 +250,12 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: join(OUT, `${vp.name}-portal-${slug}.png`), fullPage: true })
       report(`${vp.name} portal/${label}`, await page.evaluate(overflowProbe))
     }
+    await page.click('nav.tabs > button:text-is("Mi equipo")')
+    await page.waitForTimeout(300)
+    await page.click('button:has-text("Ver ficha")')
+    await page.waitForSelector('.tech-card')
+    await page.screenshot({ path: join(OUT, `${vp.name}-portal-ficha.png`), fullPage: true })
+    report(`${vp.name} portal ficha`, await page.evaluate(overflowProbe))
     await page.click('nav.tabs > button:text-is("Mensajes")')
     await page.waitForTimeout(250)
     await page.click('button:has-text("Acceso a planta para el martes")')

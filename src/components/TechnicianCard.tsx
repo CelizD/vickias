@@ -34,17 +34,15 @@ export function TechnicianCard({ tenantId, memberId, onClose }: { tenantId: stri
   const { member, profile, apt, documents, courses } = card.data
   const name = profile?.full_name || profile?.email || '(sin nombre)'
   return (
-    <section className="card" aria-label={`Ficha de ${name}`}>
-      <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
+    <section className={`card tech-card${apt === true ? ' is-apt' : apt === false ? ' not-apt' : ''}`} aria-label={`Ficha de ${name}`}>
+      <div className="tech-head">
         {photo ? (
-          <img src={photo} alt={`Foto de ${name}`} width={72} height={72} style={{ borderRadius: '50%', objectFit: 'cover' }} />
+          <img src={photo} alt={`Foto de ${name}`} width={72} height={72} className="tech-photo" />
         ) : (
-          <span aria-hidden="true" style={{ width: 72, height: 72, borderRadius: '50%', background: '#e8edfb', color: '#1e3f8f', display: 'grid', placeItems: 'center', fontSize: '1.5rem', fontWeight: 600 }}>
-            {name.trim()[0]?.toUpperCase() ?? '?'}
-          </span>
+          <span aria-hidden="true" className="tech-photo tech-initial">{name.trim()[0]?.toUpperCase() ?? '?'}</span>
         )}
         <div>
-          <h3 style={{ margin: 0 }}>{name}</h3>
+          <h3>{name}</h3>
           <div className="muted">{profile?.job_title || 'Sin puesto indicado'} · {member.company_name}</div>
           <div>
             <span className="badge">{EXT_ROLE_LABEL[member.role]}</span>{' '}
@@ -54,7 +52,7 @@ export function TechnicianCard({ tenantId, memberId, onClose }: { tenantId: stri
           </div>
         </div>
       </div>
-      <dl>
+      <dl className="tech-info">
         <dt>Correo</dt><dd>{profile?.email || '—'}</dd>
         <dt>Teléfono</dt><dd>{profile?.phone || '—'}</dd>
         <dt>Experiencia</dt><dd>{profile?.years_experience == null ? '—' : `${profile.years_experience} año(s)`}</dd>
@@ -63,7 +61,7 @@ export function TechnicianCard({ tenantId, memberId, onClose }: { tenantId: stri
       </dl>
       {documents.length > 0 && (
         <>
-          <h4>Documentos personales</h4>
+          <h4>Documentos personales <span className="muted">({documents.filter((d) => d.state === 'valid').length} de {documents.length} vigentes)</span></h4>
           <ul className="list">
             {documents.map((d) => (
               <li key={d.type_name}>
@@ -76,7 +74,7 @@ export function TechnicianCard({ tenantId, memberId, onClose }: { tenantId: stri
       )}
       {courses.length > 0 && (
         <>
-          <h4>Cursos de seguridad</h4>
+          <h4>Cursos de seguridad <span className="muted">({courses.filter((c) => c.state === 'valid').length} de {courses.length} vigentes)</span></h4>
           <ul className="list">
             {courses.map((c) => (
               <li key={c.title}>
@@ -87,6 +85,7 @@ export function TechnicianCard({ tenantId, memberId, onClose }: { tenantId: stri
           </ul>
         </>
       )}
+      {documents.length === 0 && courses.length === 0 && <p className="muted">Todavía no hay documentos ni cursos registrados.</p>}
       <button type="button" className="btn ghost" onClick={onClose}>Cerrar ficha</button>
     </section>
   )
