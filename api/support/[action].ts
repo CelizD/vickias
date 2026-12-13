@@ -1,7 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '../_lib/http-types.js'
 import { allow, clientIp, LIMITS } from '../_lib/rateLimit.js'
-import { bridgePoster, sendSupportRequest, syncSupportRequests, type SupportDeps } from '../_lib/support.js'
+import { bridgePoster, sendSupportRequest, supportAction, syncSupportRequests, type SupportDeps } from '../_lib/support.js'
 
 /** POST /api/support/send {id} y POST /api/support/sync. Requieren sesión; los datos salen de la base, no del cliente. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -11,8 +11,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.status(405).json({ error: 'Método no permitido' })
     return
   }
-  const action = Array.isArray(req.query.action) ? req.query.action[0] : req.query.action
-  if (action !== 'send' && action !== 'sync') {
+  const action = supportAction(req.query, req.url)
+  if (!action) {
     res.status(404).json({ error: 'No encontrado' })
     return
   }

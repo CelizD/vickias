@@ -119,3 +119,11 @@ export async function syncSupportRequests(deps: SupportDeps, authHeader: string 
     return { status: 502, body: { error: 'No se pudo consultar el soporte' } }
   }
 }
+
+/** Acción pedida (`send` o `sync`): del parámetro de la ruta o, si no llega, del último tramo de la dirección. */
+export function supportAction(query: Record<string, string | string[] | undefined>, url: string | undefined): 'send' | 'sync' | null {
+  const q = Array.isArray(query.action) ? query.action[0] : query.action
+  const fromUrl = (url ?? '').split('?')[0].replace(/\/+$/, '').split('/').pop()
+  const a = q || fromUrl
+  return a === 'send' || a === 'sync' ? a : null
+}

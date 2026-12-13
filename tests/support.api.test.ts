@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { bridgePoster, sendSupportRequest, signBridge, syncSupportRequests, type SupportDeps, type SupportRequestRow } from '../api/_lib/support'
+import { bridgePoster, sendSupportRequest, signBridge, supportAction, syncSupportRequests, type SupportDeps, type SupportRequestRow } from '../api/_lib/support'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const row: SupportRequestRow = { id: ID, tenant_name: 'Empresa A', requester_name: 'Ana', requester_email: 'ana@a.mx', requester_role: 'Personal (admin)', module: 'otro', subject: 'Asunto', description: 'Detalle del problema', qss_folio: null }
@@ -114,5 +114,21 @@ describe('firma y cliente del puente', () => {
     expect(init.body).toBe('{"a":1}')
     const ts = init.headers['x-qssc-timestamp']
     expect(init.headers['x-qssc-signature']).toBe(createHmac('sha256', secret).update(`${ts}.{"a":1}`).digest('hex'))
+  })
+})
+
+describe('acción de la ruta /api/support/<acción>', () => {
+  it('usa el parámetro de la ruta, o la dirección si no llega', () => {
+    expect(supportAction({ action: 'send' }, '/api/support/send')).toBe('send')
+    expect(supportAction({ action: ['sync'] }, undefined)).toBe('sync')
+    expect(supportAction({}, '/api/support/send')).toBe('send')
+    expect(supportAction({}, '/api/support/sync?x=1')).toBe('sync')
+    expect(supportAction({}, '/api/support/sync/')).toBe('sync')
+  })
+  it('rechaza cualquier otra acción', () => {
+    expect(supportAction({}, '/api/support/otra')).toBeNull()
+    expect(supportAction({ action: 'borrar' }, '/api/support/send')).toBeNull()
+    expect(supportAction({}, undefined)).toBeNull()
+    expect(supportAction({}, '/api/support/')).toBeNull()
   })
 })
