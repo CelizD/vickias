@@ -86,6 +86,21 @@ describe('soporte unificado (puente)', () => {
     const rp = await q<any>(`SELECT * FROM public.support_request_for_send($1,$2)`, [u.pedro, idP])
     expect(rp[0].requester_role).toMatch(/^Proveedor/)
   })
+  it('envío: aunque la cuenta no tenga fila en profiles, toma nombre y correo de auth.users', async () => {
+    const id = await create('ana', tA, 'Sin perfil')
+    await asSuperuser(db); await q(`DELETE FROM public.profiles WHERE id = $1`, [u.ana])
+    await svc()
+    const r = await q<any>(`SELECT * FROM public.support_request_for_send($1,$2)`, [u.ana, id])
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({ requester_name: 'ana', requester_email: 'ana@example.com' })
+    await asSuperuser(db); await q(`INSERT INTO public.profiles (id, email, full_name) VALUES ($1,'ana@example.com','ana')`, [u.ana])
+  })
+  it('la migración 24 crea los perfiles que falten y es repetible', async () => {
+    await asSuperuser(db); await q(`DELETE FROM public.profiles WHERE id = $1`, [u.nadie])
+    const sql = (await import('node:fs')).readFileSync(`${__dirname}/../supabase/migrations/20261213000024_support_profile_fallback.sql`, 'utf8')
+    await db.exec(sql); await db.exec(sql)
+    expect(await q(`SELECT 1 FROM public.profiles WHERE id = $1`, [u.nadie])).toHaveLength(1)
+  })
   it('mark_sent guarda folio y estado; mark_failed solo cuenta intentos mientras está en cola', async () => {
     const id = await create('ana', tA, 'Cola')
     await svc()
