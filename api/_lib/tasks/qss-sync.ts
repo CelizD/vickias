@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { isAuthorizedCron } from '../_lib/cron'
-import { pollConnections, processOutbox } from '../_lib/qss'
-import { encryptionKey, syncDeps } from '../_lib/qssRuntime'
-import { adminClient } from '../_lib/stripe'
+import { isAuthorizedCron } from '../cron'
+import { pollConnections, processOutbox } from '../qss'
+import { encryptionKey, syncDeps } from '../qssRuntime'
+import { adminClient } from '../stripe'
 
 /** Cada 15 min: envía a QSS lo pendiente y hace el barrido de respaldo de OT. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {

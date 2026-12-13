@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
-import { isAuthorizedCron } from '../_lib/cron'
+import { isAuthorizedCron } from '../cron'
 
-/** Cron diario: genera avisos de vencimiento de documentos (30, 15 y 7 días, y vencidos). Es idempotente. */
+/** Cron semanal: borra datos operativos viejos (notificaciones, eventos y envíos de QSS, límites, invitaciones sin usar). No toca la bitácora ni los trabajos. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')
   if (!isAuthorizedCron(req.headers.authorization, process.env.CRON_SECRET)) {
@@ -16,11 +16,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
-  const { data, error } = await admin.rpc('generate_document_alerts')
+  const { data, error } = await admin.rpc('retention_cleanup')
   if (error) {
-    console.error('document-alerts failed', error.message)
-    res.status(500).json({ error: 'No se pudieron generar los avisos' })
+    console.error('retention failed', error.message)
+    res.status(500).json({ error: 'No se pudo limpiar' })
     return
   }
-  res.status(200).json({ ok: true, created: data })
+  res.status(200).json({ ok: true, removed: data })
 }

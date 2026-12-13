@@ -71,3 +71,5 @@ Sin las claves, la app funciona igual y el push queda desactivado. Pendiente de 
 
 ## Lanzamiento
 Ver `docs/LAUNCH.md` (lista de pasos, operación y límites conocidos).
+
+> Nota de despliegue: las 5 tareas programadas viven en una sola función (`api/cron/[task].ts`) porque el plan Hobby de Vercel admite máximo 12 funciones; hay 9. Un test falla si se pasa del límite.
