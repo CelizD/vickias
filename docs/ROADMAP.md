@@ -95,3 +95,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Mensajes del proveedor: separadores por día, Ctrl+Enter para enviar y contador, etiqueta Cerrada.
 - [x] Pantalla de operador: resumen con cifras, búsqueda y filtro por estado, insignias por color, edición en cuadrícula.
 - [x] Legal y Estado: logo, índice por secciones y tarjetas en Legal; tarjeta con indicadores de color en Estado.
+- [x] Recuperar contraseña e invitación: tarjeta con logo estilo acceso, resumen de la invitación destacado.

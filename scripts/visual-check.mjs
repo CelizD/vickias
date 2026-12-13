@@ -83,6 +83,7 @@ const fixtures = {
     { id: 'p3', full_name: 'Marta Ruiz', email: 'marta@norte.example' },
   ],
   invitations: [{ id: 'v1', kind: 'external', role: 'ext_technician', external_company_id: 'c1', email: 'nuevo.tecnico@norte.example', expires_at: iso(6), accepted_at: null, revoked_at: null }],
+  invitation_preview: [{ kind: 'external', tenant_name: 'Empresa Demostración con un Nombre Bastante Largo', company_name: 'Servicios Industriales del Norte S.A. de C.V.', role: 'ext_admin', email: 'nuevo@proveedor.com' }],
   incident_detail: { id: 'n2', title: 'Derrame de aceite en almacén', kind: 'near_miss', severity: 'critical', status: 'investigating', location: 'Almacén', occurred_at: iso(-3), description: 'Se derramaron unos 20 litros de aceite hidráulico cerca de la zona de carga.', reporter: 'Luis Gómez', company_name: 'Acme', work_title: 'Mantenimiento de compresor 3', updates: [{ body: 'Se contuvo el derrame y se avisó a seguridad.', author: 'Luis Gómez', created_at: iso(-3) }, { body: 'Se inicia investigación de causa.', author: 'Demo', created_at: iso(-2) }] },
   list_work_ratings: [{ id: 'r1', request_id: 'w1', title: 'Mantenimiento de compresor 3', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', quality: 5, punctuality: 4, safety: 5, comment: 'Trabajo limpio y a tiempo.', created_at: iso(-3) }],
   billing_overview: [{ plan_code: 'basic', plan_name: 'Plan Básico', status: 'trialing', access: 'full', trial_ends_at: iso(9), current_period_end: null, grace_ends_at: null, cancel_at_period_end: false, max_externals: 10, used_externals: 9, can_manage: true, has_billing: false }],
@@ -171,7 +172,7 @@ for (const vp of VIEWPORTS) {
   // Acceso y legales (sin sesión)
   {
     const { ctx, page } = await newPage(browser, vp, fixtures, false)
-    for (const [name, path] of [['login', '/'], ['privacidad', '/privacidad']]) {
+    for (const [name, path] of [['login', '/'], ['privacidad', '/privacidad'], ['invitacion', '/invitar/abc123']]) {
       await page.goto(BASE + path)
       await page.waitForSelector('h1')
       await page.screenshot({ path: join(OUT, `${vp.name}-${name}.png`), fullPage: true })

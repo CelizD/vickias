@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { BrandLogo } from '../components/BrandLogo'
 import { AuthForm } from '../components/AuthForm'
 import { ErrorNote } from '../components/Shell'
 import { acceptInvitation, previewInvitation, type InvitationPreview } from '../lib/api'
@@ -23,9 +24,12 @@ export function AcceptInvitePage() {
   if (loading || preview === undefined) return <main className="center">Cargando…</main>
   if (!preview) {
     return (
-      <main className="center">
-        <h1>Invitación no válida</h1>
-        <p>El enlace venció, fue revocado o ya se usó. Pide a quien te invitó que genere uno nuevo.</p>
+      <main className="auth-page">
+        <section className="auth-card">
+          <BrandLogo height={64} className="auth-logo" />
+          <h1>Invitación no válida</h1>
+          <p>El enlace venció, fue revocado o ya se usó. Pide a quien te invitó que genere uno nuevo.</p>
+        </section>
       </main>
     )
   }
@@ -50,9 +54,11 @@ export function AcceptInvitePage() {
   }
 
   return (
-    <main className="center">
+    <main className="auth-page">
+      <section className="auth-card">
+      <BrandLogo height={64} className="auth-logo" />
       <h1>Te invitaron a QSS Communication</h1>
-      <div className="card">
+      <div className="invite-box">
         <p>
           <strong>{preview.tenant_name}</strong> te invita como <strong>{roleLabel}</strong>
           {preview.company_name ? (
@@ -68,7 +74,7 @@ export function AcceptInvitePage() {
       {!session ? (
         <AuthForm fixedEmail={preview.email} defaultMode="register" />
       ) : wrongAccount ? (
-        <div className="card">
+        <div className="invite-box wrong">
           <p className="error">Iniciaste sesión con {session.user.email}, pero la invitación es para {preview.email}.</p>
           <button className="btn" onClick={() => void signOut()}>
             Cambiar de cuenta
@@ -82,6 +88,7 @@ export function AcceptInvitePage() {
           </button>
         </>
       )}
+      </section>
     </main>
   )
 }

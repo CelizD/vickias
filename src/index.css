@@ -638,3 +638,11 @@ table.schedule-grid { min-width: 0; }
 @media (max-width: 640px) { .status { margin: 1rem; padding: 1.25rem; } }
 .status .brand-logo { margin: 0 auto 0.5rem; }
 .status .brand-logo.logo-light, .status .brand-logo.logo-dark { margin-left: auto; margin-right: auto; }
+
+/* Recuperar contraseña e invitación */
+.auth-card h2 { font-size: 1.1rem; margin: 0 0 0.25rem; }
+.auth-card .hint-box { background: var(--brand-soft, #e6eef7); border-radius: 10px; padding: 0.6rem 0.8rem; font-size: 0.85rem; margin: 0; }
+.invite-box { background: var(--brand-soft, #e6eef7); border-left: 4px solid var(--accent, #e99a35); border-radius: 10px; padding: 0.75rem 1rem; text-align: left; margin: 0.75rem 0; }
+.invite-box p { margin: 0.2rem 0; }
+.invite-box.wrong { border-left-color: #d64545; }
+.auth-card > .btn { width: 100%; margin-top: 0.5rem; }
