@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { ErrorNote } from './components/Shell'
 import { MFA_REQUIRED_EVENT, getMfaState, loadContext } from './lib/api'
+import { InvitationNotice } from './components/InvitationNotice'
 import { MfaGate } from './components/MfaPanel'
 import { RecoveryPage } from './components/RecoveryPage'
 import { AuthProvider, useAuth } from './lib/auth'
@@ -50,9 +51,10 @@ function Home() {
     )
   }
   const data = ctx.data
-  if (data && data.tenants.length > 0) return <PanelPage memberships={data.tenants} />
-  if (data && data.externals.length > 0) return <PortalPage memberships={data.externals} />
-  return <OnboardingPage onDone={ctx.reload} />
+  const notice = <InvitationNotice onAccepted={ctx.reload} />
+  if (data && data.tenants.length > 0) return <>{notice}<PanelPage memberships={data.tenants} /></>
+  if (data && data.externals.length > 0) return <>{notice}<PortalPage memberships={data.externals} /></>
+  return <>{notice}<OnboardingPage onDone={ctx.reload} /></>
 }
 
 export function App() {

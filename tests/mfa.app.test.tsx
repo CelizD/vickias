@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const a = vi.hoisted(() => ({ getMfaState: vi.fn(), loadContext: vi.fn() }))
-vi.mock('../src/lib/api', () => ({ MFA_REQUIRED_EVENT: 'qssc:mfa-required', ...a }))
+vi.mock('../src/lib/api', () => ({ MFA_REQUIRED_EVENT: 'qssc:mfa-required', listMyInvitations: async () => [], acceptMyInvitation: async () => {}, ...a }))
 vi.mock('../src/lib/supabase', () => ({ supabase: {}, isSupabaseConfigured: true }))
 vi.mock('../src/lib/auth', () => ({ AuthProvider: ({ children }: { children: unknown }) => <>{children as never}</>, useAuth: () => ({ session: { user: { id: 'u1' } }, loading: false }) }))
 vi.mock('../src/components/MfaPanel', () => ({ MfaGate: ({ onDone }: { onDone: () => void }) => <button onClick={onDone}>PANTALLA-2FA</button> }))

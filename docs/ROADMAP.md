@@ -78,3 +78,5 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] `/api/support/send` y `/api/support/sync`: con sesión, límite de frecuencia, firma HMAC hacia QSS, sin seguir redirecciones, solo https.
 - [x] Lado QSS (rama `claude/communication-support-bridge` del repositorio de QSS): ruta firmada `/api/public/communication/*`, empresa central «QSS Communication», usuario puente sin acceso, origen `communication` y consulta de respuestas públicas (nunca notas internas).
 - Pendiente: unir la rama de QSS, configurar los dos secretos (ver `docs/PRODUCCION.md`) y, más adelante, mover el destino al Service Desk de OPSENTIS (basta cambiar `QSS_SUPPORT_URL`).
+
+- [x] Aviso de invitación pendiente: migración 25 (`my_pending_invitations`, `accept_my_invitation`; exige correo confirmado) y banner «Aceptar invitación» en el panel, portal y onboarding.

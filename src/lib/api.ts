@@ -219,6 +219,18 @@ export async function acceptInvitation(token: string): Promise<void> {
   fail(error)
 }
 
+export interface PendingInvitation { id: string; tenant_name: string; kind: 'member' | 'external'; role: string; company_name: string | null; expires_at: string }
+/** Invitaciones dirigidas a mi correo (solo si está confirmado). */
+export async function listMyInvitations(): Promise<PendingInvitation[]> {
+  const { data, error } = await db().rpc('my_pending_invitations')
+  fail(error)
+  return (data ?? []) as PendingInvitation[]
+}
+export async function acceptMyInvitation(id: string): Promise<void> {
+  const { error } = await db().rpc('accept_my_invitation', { p_invitation: id })
+  fail(error)
+}
+
 // ---------------------------------------------------------------------------
 // Documentos y cumplimiento (Fase 2)
 // ---------------------------------------------------------------------------

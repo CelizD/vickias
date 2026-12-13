@@ -29,6 +29,7 @@ export const AUTH_STUB = `
   CREATE TABLE auth.users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     email text,
+    email_confirmed_at timestamptz DEFAULT now(),
     raw_user_meta_data jsonb DEFAULT '{}'::jsonb
   );
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
