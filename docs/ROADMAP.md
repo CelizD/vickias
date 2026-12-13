@@ -33,3 +33,12 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Objetivos táctiles de al menos 44 px, campos de 16 px (sin zoom en iOS), zonas seguras (`viewport-fit=cover`), campana a todo ancho.
 - [x] `scripts/visual-check.mjs`: construye la app contra un Supabase simulado, recorre todas las pantallas en 4 tamaños (360, 390, 768, 1280 px), toma capturas y falla si hay desbordes horizontales. Uso: `node scripts/visual-check.mjs /ruta/capturas`. Antes: 100 pantallas con desborde; ahora: 0.
 - Límite: verificado solo en Chromium con datos simulados; falta probar en teléfonos reales.
+
+## Fase 13: Archivos adjuntos
+
+- [x] Migración 20: tabla `attachments` (sin acceso directo), bucket privado `attachments` (PDF, JPG, PNG o XML de factura electrónica, hasta 10 MB, máximo 10 por registro).
+- [x] Contratos y órdenes de compra: adjunta solo el personal (admin/coordinador). Cotizaciones y facturas: el personal siempre; el responsable del proveedor solo en las suyas mientras estén en revisión. Incidentes: quien puede escribir notas, mientras no estén cerrados.
+- [x] Ve y descarga quien ya puede ver el registro (mismas reglas de finanzas e incidentes); descarga con URL temporal de 60 s y nombre original.
+- [x] Auditoría de altas y bajas (`attachment.added` / `attachment.removed`).
+- Límite: si el personal quita un adjunto ajeno, el archivo queda en el almacenamiento sin ser accesible (Supabase no permite borrarlo desde SQL); si lo quita quien lo subió, el cliente lo borra.
+- Pendiente: no hay vista previa dentro de la app ni antivirus; los archivos se descargan.

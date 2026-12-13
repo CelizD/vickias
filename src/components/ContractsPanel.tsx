@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Attachments } from './Attachments'
 import { ErrorNote } from './Shell'
 import {
   PO_STATUS_LABEL, createContract, createPurchaseOrder, listContracts, listPurchaseOrders, renewContract, setContractStatus, setPurchaseOrderStatus,
@@ -85,7 +86,7 @@ function OrderForm({ tenantId, companies, contracts, onDone }: { tenantId: strin
   )
 }
 
-function ContractRowView({ c, canManage, onChange }: { c: ContractRow; canManage: boolean; onChange: () => void }) {
+function ContractRowView({ tenantId, c, canManage, onChange }: { tenantId: string; c: ContractRow; canManage: boolean; onChange: () => void }) {
   const [renewing, setRenewing] = useState(false)
   const [end, setEnd] = useState(c.end_date)
   const act = useAction(() => { setRenewing(false); onChange() })
@@ -105,6 +106,7 @@ function ContractRowView({ c, canManage, onChange }: { c: ContractRow; canManage
             <button className="btn" disabled={act.busy} onClick={() => void act.run(() => renewContract(c, end))}>Guardar renovación</button>
           </div>
         )}
+        <Attachments tenantId={tenantId} type="contract" entityId={c.id} canAdd={canManage} />
         <ErrorNote message={act.error} />
       </span>
       {canManage && (
@@ -140,7 +142,7 @@ export function ContractsPanel({ tenantId, canManage, companies }: { tenantId: s
       {form === 'order' && <OrderForm tenantId={tenantId} companies={companies} contracts={contracts.data ?? []} onDone={reload} />}
       <h3>Contratos</h3>
       {(contracts.data ?? []).length === 0 ? <p className="muted">No hay contratos registrados.</p> : (
-        <ul className="list">{(contracts.data ?? []).map((c) => <ContractRowView key={c.id} c={c} canManage={canManage} onChange={reload} />)}</ul>
+        <ul className="list">{(contracts.data ?? []).map((c) => <ContractRowView key={c.id} tenantId={tenantId} c={c} canManage={canManage} onChange={reload} />)}</ul>
       )}
       <h3>Órdenes de compra</h3>
       <ErrorNote message={orderAct.error} />
@@ -151,6 +153,7 @@ export function ContractsPanel({ tenantId, canManage, companies }: { tenantId: s
               <span>
                 <strong>{o.number}</strong> <span className="muted">{o.company_name}{o.contract_title ? ` · ${o.contract_title}` : ''} · {o.issued_on}</span>
                 {o.description ? <div>{o.description}</div> : null}
+                <Attachments tenantId={tenantId} type="purchase_order" entityId={o.id} canAdd={canManage} />
               </span>
               <span>
                 {money(o.amount, o.currency)} <span className="badge">{PO_STATUS_LABEL[o.status]}</span>

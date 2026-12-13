@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Attachments } from './Attachments'
 import { ErrorNote } from './Shell'
 import { money } from './ContractsPanel'
 import {
@@ -108,6 +109,7 @@ export function BillingDocsPanel({ tenantId, canManage, canSubmit, companyId }: 
                 <strong>{x.title}</strong> <span className="muted">{x.company_name}{x.valid_until ? ` · válida hasta ${x.valid_until}` : ''}</span>
                 {x.description ? <div>{x.description}</div> : null}
                 {x.decision_note ? <div className="muted">Nota: {x.decision_note}</div> : null}
+                <Attachments tenantId={tenantId} type="quote" entityId={x.id} canAdd={canManage || (canSubmit && x.company_id === companyId && x.status === 'submitted')} />
               </span>
               <span>
                 {money(x.amount, x.currency)} <span className="badge">{QUOTE_STATUS_LABEL[x.status]}</span>
@@ -131,6 +133,7 @@ export function BillingDocsPanel({ tenantId, canManage, canSubmit, companyId }: 
                 <span className="muted">{x.company_name} · emitida {x.issued_on}{x.due_on ? ` · vence ${x.due_on}` : ''}{x.po_number ? ` · orden ${x.po_number}` : ''}{x.quote_title ? ` · ${x.quote_title}` : ''}</span>
                 {x.notes ? <div>{x.notes}</div> : null}
                 {x.decision_note ? <div className="muted">Nota: {x.decision_note}</div> : null}
+                <Attachments tenantId={tenantId} type="invoice" entityId={x.id} canAdd={canManage || (canSubmit && x.company_id === companyId && x.status === 'submitted')} />
               </span>
               <span>
                 {money(x.amount, x.currency)} <span className="badge">{INVOICE_STATUS_LABEL[x.status]}</span>

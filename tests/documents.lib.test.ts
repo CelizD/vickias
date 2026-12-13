@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildStoragePath, daysUntil, describeExpiry, safeFileName, sniffMime, validateFile } from '../src/lib/documents'
+import { buildStoragePath, daysUntil, describeExpiry, formatBytes, looksLikeXml, safeFileName, sniffMime, validateAttachment, validateFile } from '../src/lib/documents'
 
 const bytes = (...n: number[]) => new Uint8Array(n)
 
@@ -60,5 +60,31 @@ describe('fechas', () => {
     expect(describeExpiry('2026-12-13', today)).toBe('Vence hoy')
     expect(describeExpiry('2026-12-18', today)).toBe('Vence en 5 día(s)')
     expect(describeExpiry('2026-12-10', today)).toBe('Venció hace 3 día(s)')
+  })
+})
+
+describe('validateAttachment / looksLikeXml / formatBytes', () => {
+  const f = (content: BlobPart[], name = 'a') => new File(content, name)
+  it('acepta PDF, JPG, PNG y XML (con o sin BOM y espacios)', async () => {
+    expect(await validateAttachment(f([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])]))).toEqual({ ok: true, mime: 'application/pdf' })
+    expect(await validateAttachment(f(['<?xml version="1.0"?><a/>']))).toEqual({ ok: true, mime: 'application/xml' })
+    expect(await validateAttachment(f(['﻿<?xml version="1.0"?><a/>']))).toEqual({ ok: true, mime: 'application/xml' })
+    expect(await validateAttachment(f(['\n  \t<?xml version="1.0"?><a/>']))).toEqual({ ok: true, mime: 'application/xml' })
+  })
+  it('rechaza vacío, grande, HTML y XML disfrazado', async () => {
+    expect(await validateAttachment(f([]))).toMatchObject({ ok: false, error: expect.stringMatching(/vacío/) })
+    expect(await validateAttachment(f([new Uint8Array(10 * 1024 * 1024 + 1)]))).toMatchObject({ ok: false, error: expect.stringMatching(/10 MB/) })
+    expect(await validateAttachment(f(['<html><?xml ?>']))).toMatchObject({ ok: false, error: expect.stringMatching(/PDF, JPG, PNG o XML/) })
+    expect(await validateAttachment(f(['<?xm']))).toMatchObject({ ok: false })
+    expect(looksLikeXml(new Uint8Array([]))).toBe(false)
+  })
+  it('formatea tamaños', () => {
+    expect(formatBytes(500)).toBe('500 B')
+    expect(formatBytes(1000)).toBe('1000 B')
+    expect(formatBytes(1023)).toBe('1023 B')
+    expect(formatBytes(2048)).toBe('2 KB')
+    expect(formatBytes(1024)).toBe('1 KB')
+    expect(formatBytes(1024 * 1024)).toBe('1.0 MB')
+    expect(formatBytes(5.5 * 1024 * 1024)).toBe('5.5 MB')
   })
 })

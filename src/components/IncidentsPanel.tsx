@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Attachments } from './Attachments'
 import { ErrorNote } from './Shell'
 import {
   INCIDENT_KINDS, INCIDENT_SEVERITIES, INCIDENT_STATUSES, addIncidentUpdate, incidentDetail, listIncidents, reportIncident, setIncidentStatus,
@@ -58,7 +59,7 @@ function ReportForm({ tenantId, companies, onDone }: { tenantId: string; compani
   )
 }
 
-function Detail({ id, canManage, canWrite, onChange }: { id: string; canManage: boolean; canWrite: boolean; onChange: () => void }) {
+function Detail({ tenantId, id, canManage, canWrite, onChange }: { tenantId: string; id: string; canManage: boolean; canWrite: boolean; onChange: () => void }) {
   const d = useAsync(() => incidentDetail(id), [id])
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -87,6 +88,7 @@ function Detail({ id, canManage, canWrite, onChange }: { id: string; canManage: 
         {INCIDENT_KINDS[x.kind]} · {x.location || 'Sin lugar'} · Reportó {x.reporter ?? '—'}
         {x.company_name ? ` · ${x.company_name}` : ''}{x.work_title ? ` · Trabajo: ${x.work_title}` : ''}
       </p>
+      <Attachments tenantId={tenantId} type="incident" entityId={id} canAdd={canWrite && x.status !== 'closed'} />
       <h4>Seguimiento</h4>
       <ul className="list">
         {x.updates.length === 0 && <li className="muted">Sin notas todavía.</li>}
@@ -142,7 +144,7 @@ export function IncidentsPanel({ tenantId, canManage, canReport, companies }: { 
                 <button className="link" onClick={() => setOpen(open === r.id ? null : r.id)}>{r.title}</button>{' '}
                 <span className="badge">{INCIDENT_SEVERITIES[r.severity]}</span>{' '}
                 <span className="muted">{INCIDENT_STATUSES[r.status]} · {new Date(r.occurred_at).toLocaleDateString()}{r.company_name ? ` · ${r.company_name}` : ''}</span>
-                {open === r.id && <Detail id={r.id} canManage={canManage} canWrite={canManage || canReport} onChange={list.reload} />}
+                {open === r.id && <Detail tenantId={tenantId} id={r.id} canManage={canManage} canWrite={canManage || canReport} onChange={list.reload} />}
               </span>
             </li>
           ))}

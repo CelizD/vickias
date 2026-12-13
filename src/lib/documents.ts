@@ -83,3 +83,30 @@ export function describeExpiry(isoDate: string | null, today: Date = new Date())
   if (days === 0) return 'Vence hoy'
   return `Vence en ${days} día(s)`
 }
+
+export type AttachmentMime = AllowedMime | 'application/xml'
+
+/** XML (factura electrónica): empieza con "<?xml", con o sin BOM y espacios iniciales. */
+export function looksLikeXml(b: Uint8Array): boolean {
+  let i = 0
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) i = 3
+  while (i < b.length && (b[i] === 0x20 || b[i] === 0x09 || b[i] === 0x0a || b[i] === 0x0d)) i++
+  return [0x3c, 0x3f, 0x78, 0x6d, 0x6c].every((v, k) => b[i + k] === v)
+}
+
+/** Como validateFile, pero también acepta XML (por ejemplo, el CFDI de una factura). */
+export async function validateAttachment(file: File): Promise<{ ok: true; mime: AttachmentMime } | { ok: false; error: string }> {
+  if (file.size < 1) return { ok: false, error: 'El archivo está vacío.' }
+  if (file.size > MAX_FILE_BYTES) return { ok: false, error: 'El archivo debe pesar hasta 10 MB.' }
+  const head = new Uint8Array(await file.slice(0, 32).arrayBuffer())
+  const mime = sniffMime(head)
+  if (mime) return { ok: true, mime }
+  if (looksLikeXml(head)) return { ok: true, mime: 'application/xml' }
+  return { ok: false, error: 'Solo se aceptan archivos PDF, JPG, PNG o XML.' }
+}
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`
+}

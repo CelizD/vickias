@@ -1,5 +1,5 @@
 -- Fase 10: cotizaciones y facturas. El responsable del proveedor (ext_admin) las envía; el personal
--- (admin/coordinador) las aprueba o rechaza y marca las facturas como pagadas. Sin archivos adjuntos.
+-- (admin/coordinador) las aprueba o rechaza y marca las facturas como pagadas.
 -- Sin acceso directo a las tablas; la lectura usa can_read_company_finance (migración 17).
 
 CREATE TABLE public.quotes (

@@ -1,5 +1,5 @@
 import { cacheGet, cacheSet } from './cache'
-import { buildStoragePath, validateFile } from './documents'
+import { buildStoragePath, safeFileName, validateAttachment, validateFile } from './documents'
 import { isNetworkError } from './offlineQueue'
 import { supabase } from './supabase'
 import type {
@@ -1397,4 +1397,50 @@ export async function tenant2faStatus(tenantId: string): Promise<Tenant2faStatus
 export async function setTenant2faRequired(tenantId: string, required: boolean): Promise<void> {
   const { error } = await db().rpc('set_tenant_2fa_required', { p_tenant: tenantId, p_required: required })
   fail(error)
+}
+
+// ---------------------------------------------------------------------------
+// Archivos adjuntos (contratos, órdenes, cotizaciones, facturas, incidentes)
+// ---------------------------------------------------------------------------
+const ATTACH_BUCKET = 'attachments'
+export type AttachmentEntity = 'contract' | 'purchase_order' | 'quote' | 'invoice' | 'incident'
+export interface AttachmentRow {
+  id: string; file_path: string; file_name: string; mime_type: string; size_bytes: number
+  created_at: string; uploader: string; can_remove: boolean
+}
+
+export async function listAttachments(type: AttachmentEntity, entityId: string): Promise<AttachmentRow[]> {
+  const { data, error } = await db().rpc('list_attachments', { p_type: type, p_entity: entityId })
+  fail(error)
+  return (data ?? []) as AttachmentRow[]
+}
+
+/** Sube el archivo y lo registra; si el registro falla, borra el archivo para no dejar huérfanos. */
+export async function uploadAttachment(tenantId: string, type: AttachmentEntity, entityId: string, file: File): Promise<void> {
+  const check = await validateAttachment(file)
+  if (!check.ok) throw new Error(check.error)
+  const path = `${tenantId}/${type}/${entityId}/${crypto.randomUUID()}-${safeFileName(file.name)}`
+  const up = await db().storage.from(ATTACH_BUCKET).upload(path, file, { contentType: check.mime, upsert: false })
+  if (up.error) throw new Error('No se pudo subir el archivo. Intenta de nuevo.')
+  const { error } = await db().rpc('add_attachment', {
+    p_type: type, p_entity: entityId, p_path: path, p_file_name: file.name, p_mime: check.mime, p_size: file.size,
+  })
+  if (error) {
+    await db().storage.from(ATTACH_BUCKET).remove([path])
+    fail(error)
+  }
+}
+
+export async function removeAttachment(row: Pick<AttachmentRow, 'id' | 'file_path'>): Promise<void> {
+  const { error } = await db().rpc('remove_attachment', { p_attachment: row.id })
+  fail(error)
+  // Si lo quitó el personal, el archivo no es suyo y queda inaccesible; si era propio, se borra de verdad.
+  await db().storage.from(ATTACH_BUCKET).remove([row.file_path])
+}
+
+/** URL temporal (60 s) que fuerza la descarga con el nombre original. */
+export async function attachmentUrl(row: Pick<AttachmentRow, 'file_path' | 'file_name'>): Promise<string> {
+  const { data, error } = await db().storage.from(ATTACH_BUCKET).createSignedUrl(row.file_path, 60, { download: row.file_name })
+  if (error || !data) throw new Error('No se pudo abrir el archivo.')
+  return data.signedUrl
 }
