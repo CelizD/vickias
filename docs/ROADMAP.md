@@ -16,5 +16,7 @@
 
 - [x] **Fase 10 · Evaluación de proveedores:** el personal (admin/coordinador) califica cada trabajo completado de 1 a 5 en calidad, puntualidad y seguridad con comentario; promedios por proveedor e historial; el responsable del proveedor ve solo lo suyo y recibe un aviso la primera vez. Sin acceso directo a la tabla.
 
+- [x] **Fase 10 · Alertas de vencimiento de cursos:** avisos a 30 días, 7 días y vencido, para la persona y el responsable de su proveedor, generados por el cron diario (el mismo de los documentos). Usan la categoría «Documentos por vencer» de las preferencias de aviso. Límite: el aviso abre la pestaña Documentos, no Seguridad.
+
 ## Pendiente por definir
 Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o con cobro.

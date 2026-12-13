@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { isAuthorizedCron } from '../cron.js'
 
-/** Cron diario: genera avisos de vencimiento de documentos (30, 15 y 7 días, y vencidos). Es idempotente. */
+/** Cron diario: avisos de vencimiento de documentos (30, 15 y 7 días, y vencidos) y de cursos (30 y 7 días, y vencidos). Idempotente. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')
   if (!isAuthorizedCron(req.headers.authorization, process.env.CRON_SECRET)) {
@@ -16,11 +16,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
-  const { data, error } = await admin.rpc('generate_document_alerts')
-  if (error) {
-    console.error('document-alerts failed', error.message)
+  const docs = await admin.rpc('generate_document_alerts')
+  // Los cursos se intentan siempre: si falta la migración de cursos, los documentos igual se avisan.
+  const courses = await admin.rpc('generate_course_alerts')
+  if (docs.error) console.error('document-alerts failed', docs.error.message)
+  if (courses.error) console.error('course-alerts failed', courses.error.message)
+  if (docs.error || courses.error) {
     res.status(500).json({ error: 'No se pudieron generar los avisos' })
     return
   }
-  res.status(200).json({ ok: true, created: data })
+  res.status(200).json({ ok: true, created: docs.data, courses: courses.data })
 }
