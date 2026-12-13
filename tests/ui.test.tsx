@@ -65,6 +65,7 @@ const api = vi.hoisted(() => {
     workCheckIn: vi.fn(noop),
     workCheckOut: vi.fn(noop),
     uploadEvidence: vi.fn(noop),
+    sendEvidence: vi.fn(noop),
     evidenceUrl: vi.fn(() => Promise.resolve('about:blank')),
     submitWorkReport: vi.fn(noop),
     reviewWork: vi.fn(noop),
@@ -84,6 +85,7 @@ const api = vi.hoisted(() => {
 })
 vi.mock('../src/lib/api', () => api)
 
+import { resetQueueForTests } from '../src/lib/workActions'
 import { PanelPage } from '../src/pages/PanelPage'
 import { PortalPage } from '../src/pages/PortalPage'
 
@@ -96,6 +98,7 @@ const company = { id: 'c1', name: 'Acme' }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  resetQueueForTests()
   api.qssConnection.mockImplementation(() => Promise.resolve(null))
   api.listQssOrders.mockImplementation(() => Promise.resolve([]))
   api.qssOutbox.mockImplementation(() => Promise.resolve([]))
@@ -195,7 +198,7 @@ describe('trabajos', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
     fireEvent.click(await screen.findByText('Cambiar sello'))
     fireEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }))
-    await waitFor(() => expect(api.workCheckIn).toHaveBeenCalledWith('w1', null))
+    await waitFor(() => expect(api.workCheckIn).toHaveBeenCalledWith('w1', null, expect.any(String)))
     expect(screen.queryByRole('button', { name: 'Asignar' })).toBeNull()
   })
 
@@ -223,7 +226,72 @@ describe('trabajos', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Simular firma' }))
     expect((send as HTMLButtonElement).disabled).toBe(false)
     fireEvent.click(send)
-    await waitFor(() => expect(api.submitWorkReport).toHaveBeenCalledWith({ requestId: 'w1', summary: 'Se cambió el sello y se probó', checklist: [true], signer: 'Luis Gerente', signature: 'data:image/png;base64,AAAA' }))
+    await waitFor(() => expect(api.submitWorkReport).toHaveBeenCalledWith({ requestId: 'w1', summary: 'Se cambió el sello y se probó', checklist: [true], signer: 'Luis Gerente', signature: 'data:image/png;base64,AAAA', clientId: expect.any(String) }))
+  })
+})
+
+describe('trabajo sin conexión', () => {
+  const assigned = () => api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow({ status: 'assigned', assigned_member_id: 'm', assignee_name: 'Yo' })]))
+  const open = async () => {
+    render(<MemoryRouter><PortalPage memberships={[{ id: 'm', role: 'ext_technician', tenant, company }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
+    fireEvent.click(await screen.findByText('Cambiar sello'))
+  }
+
+  it('sin señal guarda la entrada, avisa y deja seguir con la salida; al volver la señal se envía', async () => {
+    assigned()
+    api.workCheckIn.mockRejectedValue(new Error('TypeError: Failed to fetch'))
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }))
+    expect(await screen.findByText(/Guardado en este dispositivo/)).toBeTruthy()
+    expect(await screen.findByText(/1 acción\(es\) pendientes/)).toBeTruthy()
+    // El siguiente paso ya está disponible aunque el servidor no se enteró todavía.
+    expect(await screen.findByRole('button', { name: 'Registrar salida' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Registrar entrada' })).toBeNull()
+    api.workCheckIn.mockResolvedValue(undefined)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Enviar ahora' })[0])
+    await waitFor(() => expect(screen.queryByText(/pendientes de enviar/)).toBeNull())
+    expect(api.workCheckIn).toHaveBeenCalledTimes(2)
+    expect(api.workCheckIn).toHaveBeenLastCalledWith('w1', null, expect.any(String))
+  })
+
+  it('si el servidor rechaza estando en línea, muestra el motivo y no deja nada en cola', async () => {
+    assigned()
+    api.workCheckIn.mockRejectedValue(new Error('No puedes iniciar: no eres Apto'))
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }))
+    expect(await screen.findByText(/no eres Apto/)).toBeTruthy()
+    expect(screen.queryByText(/pendientes de enviar/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Registrar entrada' })).toBeTruthy()
+  })
+
+  it('una acción guardada que el servidor rechaza después se puede reintentar o descartar', async () => {
+    assigned()
+    api.workCheckIn.mockRejectedValueOnce(new Error('TypeError: Failed to fetch')).mockRejectedValue(new Error('Solicitud cancelada'))
+    await open()
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }))
+    await screen.findByText(/pendientes de enviar/)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Enviar ahora' })[0])
+    expect(await screen.findByText(/No se pudo enviar «entrada»: Solicitud cancelada/)).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Descartar' })[0])
+    await waitFor(() => expect(screen.queryByText(/No se pudo enviar/)).toBeNull())
+    expect(await screen.findByRole('button', { name: 'Registrar entrada' })).toBeTruthy()
+  })
+
+  it('el reporte sin señal se guarda con el mismo identificador al reintentar', async () => {
+    api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow({ status: 'in_progress', assigned_member_id: 'm', check_in_at: '2026-12-13T10:00:00Z', check_out_at: '2026-12-13T11:00:00Z' })]))
+    api.submitWorkReport.mockRejectedValueOnce(new Error('TypeError: Failed to fetch')).mockResolvedValue(undefined)
+    await open()
+    fireEvent.click(screen.getByLabelText('Apagar equipo'))
+    fireEvent.change(await screen.findByLabelText('Qué se hizo'), { target: { value: 'Se cambió el sello y se probó' } })
+    fireEvent.change(screen.getByLabelText(/Nombre de quien recibe/), { target: { value: 'Luis Gerente' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Simular firma' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar reporte' }))
+    await screen.findByText(/Guardado en este dispositivo/)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Enviar ahora' })[0])
+    await waitFor(() => expect(api.submitWorkReport).toHaveBeenCalledTimes(2))
+    const [a, b] = api.submitWorkReport.mock.calls.map((c: any[]) => c[0].clientId)
+    expect(a).toBe(b)
   })
 })
 

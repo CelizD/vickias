@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { cacheClear } from './cache'
 import { supabase } from './supabase'
 
 interface AuthState {
@@ -48,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return null
       },
       async signOut() {
+        cacheClear()
         await supabase?.auth.signOut()
       },
     }),

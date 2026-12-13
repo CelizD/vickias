@@ -59,3 +59,12 @@ Requisitos: `INTEGRATION_ENCRYPTION_KEY` (32 bytes en hexadecimal: `openssl rand
 3. Las OT llegan a la lista; el coordinador **ofrece** las que quiera a una empresa externa. Nada sale automáticamente.
 4. El cron `/api/cron/qss-sync` (cada 15 minutos, requiere Vercel Pro como los demás) hace el barrido de respaldo y envía lo pendiente.
 Nota: según el plan de QSS, la API y los webhooks pueden requerir el plan Enterprise de QSS; si QSS rechaza la clave, la pestaña lo mostrará.
+
+## Sin conexión y push
+
+1. Genera claves VAPID: `npx web-push generate-vapid-keys`.
+2. Define `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (mailto: de contacto) y `VITE_VAPID_PUBLIC_KEY` (la misma pública).
+3. `/api/cron/send-push` corre cada minuto (requiere Vercel Pro); alternativa: un Database Webhook de Supabase (INSERT en `notifications`) que llame a ese endpoint con `Authorization: Bearer CRON_SECRET`.
+4. En iPhone el push solo funciona con la app instalada en pantalla de inicio.
+
+Sin las claves, la app funciona igual y el push queda desactivado. Pendiente de probar en dispositivos reales.

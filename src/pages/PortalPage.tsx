@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { consumeOpenParam } from '../lib/pwa'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
 import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
@@ -16,7 +17,10 @@ const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcement
 /** Portal de la persona externa: comunicados, mensajes, documentos y, si es responsable, su equipo. */
 export function PortalPage({ memberships }: { memberships: ExternalMembership[] }) {
   const [index, setIndex] = useState(0)
-  const [tab, setTab] = useState<Tab>('comunicados')
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = consumeOpenParam(['messages', 'announcements', 'documents', 'work'] as const)
+    return t ? FROM_TARGET[t] : 'comunicados'
+  })
   const m = memberships[Math.min(index, memberships.length - 1)]
   const isLead = m.role === 'ext_admin'
   const canWrite = m.role === 'ext_admin' || m.role === 'ext_technician'

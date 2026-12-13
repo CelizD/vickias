@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getEmailEnabled, listNotifications, markNotificationsRead, setEmailEnabled } from '../lib/api'
 import { useAuth } from '../lib/auth'
+import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
 import type { AppNotification } from '../lib/types'
 
 export type NavTarget = 'messages' | 'announcements' | 'documents' | 'work'
@@ -88,8 +89,41 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
               Recibir también por correo
             </label>
           )}
+          <PushToggle />
         </div>
       )}
+    </div>
+  )
+}
+
+/** Avisos en el teléfono o computadora (aunque la app esté cerrada). Solo aparece si el servidor tiene push configurado. */
+function PushToggle() {
+  const [state, setState] = useState<PushState>('unsupported')
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    void pushState().then(setState).catch(() => setState('unsupported'))
+  }, [])
+  if (state === 'unsupported') return null
+  return (
+    <div>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={state === 'on'}
+          disabled={state === 'denied'}
+          onChange={async (e) => {
+            setError(null)
+            try {
+              setState(e.target.checked ? await enablePush() : await disablePush())
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'No se pudo cambiar.')
+            }
+          }}
+        />
+        Avisos en este dispositivo
+      </label>
+      {state === 'denied' && <p className="muted">Bloqueaste las notificaciones en el navegador; actívalas en sus ajustes.</p>}
+      {error && <p className="error">{error}</p>}
     </div>
   )
 }

@@ -262,7 +262,8 @@ describe('entrada, salida, evidencias y reporte', () => {
     }
     await asUser(u.tecnico)
     await q(`SELECT public.work_check_in($1, NULL, NULL)`, [w])
-    await expect(q(`SELECT public.work_check_in($1, NULL, NULL)`, [w])).rejects.toThrow(/estado/)
+    await q(`SELECT public.work_check_in($1, NULL, NULL)`, [w]) // reintento: no falla ni duplica
+    expect(await q(`SELECT 1 FROM public.work_events WHERE request_id = $1 AND kind = 'check_in'`, [w])).toHaveLength(1)
   })
 
   it('valida la ubicación', async () => {

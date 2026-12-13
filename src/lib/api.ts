@@ -1,4 +1,6 @@
+import { cacheGet, cacheSet } from './cache'
 import { buildStoragePath, validateFile } from './documents'
+import { isNetworkError } from './offlineQueue'
 import { supabase } from './supabase'
 import type {
   AckRow,
@@ -525,7 +527,7 @@ export async function operatorUpdatePlan(code: string, maxExternals: number | nu
 
 const EVIDENCE_BUCKET = 'evidence'
 
-export async function listWorkRequests(tenantId: string): Promise<WorkRequest[]> {
+async function fetchWorkRequests(tenantId: string): Promise<WorkRequest[]> {
   const { data, error } = await db()
     .from('work_requests')
     .select('id, external_company_id, title, description, location, priority, due_on, checklist, requires_evidence, external_ref, status, assigned_member_id, check_in_at, check_out_at, created_at, external_companies(name)')
@@ -544,7 +546,32 @@ export async function listWorkRequests(tenantId: string): Promise<WorkRequest[]>
   return rows.map((r) => ({ ...r, company_name: r.external_companies?.name ?? '', assignee_name: r.assigned_member_id ? (names.get(r.assigned_member_id) ?? null) : null }))
 }
 
+/** Sin señal devuelve la última copia vista (solo lectura) en lugar de fallar. */
+export async function listWorkRequests(tenantId: string): Promise<WorkRequest[]> {
+  try {
+    const rows = await fetchWorkRequests(tenantId)
+    cacheSet(`work.${tenantId}`, rows)
+    return rows
+  } catch (e) {
+    const cached = isNetworkError(e) ? cacheGet<WorkRequest[]>(`work.${tenantId}`) : null
+    if (cached) return cached
+    throw e
+  }
+}
+
 export async function workDetail(id: string): Promise<WorkDetailData> {
+  try {
+    const d = await fetchWorkDetail(id)
+    cacheSet(`work.detail.${id}`, d)
+    return d
+  } catch (e) {
+    const cached = isNetworkError(e) ? cacheGet<WorkDetailData>(`work.detail.${id}`) : null
+    if (cached) return cached
+    throw e
+  }
+}
+
+async function fetchWorkDetail(id: string): Promise<WorkDetailData> {
   const [ev, evi, rep] = await Promise.all([
     db().from('work_events').select('id, kind, lat, lng, note, created_at').eq('request_id', id).order('created_at'),
     db().from('work_evidence').select('id, file_path, file_name, mime_type, caption').eq('request_id', id).order('created_at'),
@@ -592,29 +619,35 @@ export function currentPosition(timeoutMs = 8000): Promise<GeoPoint> {
   })
 }
 
-export async function workCheckIn(id: string, pos: GeoPoint): Promise<void> {
-  const { error } = await db().rpc('work_check_in', { p_request: id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null })
+export async function workCheckIn(id: string, pos: GeoPoint, at?: string): Promise<void> {
+  const { error } = await db().rpc('work_check_in', { p_request: id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_at: at ?? null })
   fail(error)
 }
 
-export async function workCheckOut(id: string, pos: GeoPoint): Promise<void> {
-  const { error } = await db().rpc('work_check_out', { p_request: id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null })
+export async function workCheckOut(id: string, pos: GeoPoint, at?: string): Promise<void> {
+  const { error } = await db().rpc('work_check_out', { p_request: id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null, p_at: at ?? null })
   fail(error)
+}
+
+/** Sube el archivo y lo registra. Se puede repetir con la misma ruta: si ya estaba subido, solo se registra. */
+export async function sendEvidence(input: { requestId: string; path: string; name: string; mime: string; size: number; caption: string; body: Blob }): Promise<void> {
+  const up = await db().storage.from(EVIDENCE_BUCKET).upload(input.path, input.body, { contentType: input.mime, upsert: false })
+  // Si falla por duplicado (un intento anterior sí subió), el registro decide: verifica que el archivo exista.
+  if (up.error && /fetch|network|timeout/i.test(up.error.message)) throw new Error(up.error.message)
+  const { error } = await db().rpc('work_add_evidence', {
+    p_request: input.requestId, p_path: input.path, p_name: input.name, p_mime: input.mime, p_size: input.size, p_caption: input.caption,
+  })
+  if (error) {
+    if (!up.error) await db().storage.from(EVIDENCE_BUCKET).remove([input.path])
+    throw new Error(error.message)
+  }
 }
 
 export async function uploadEvidence(input: { tenantId: string; companyId: string; requestId: string; file: File; caption: string }): Promise<void> {
   const check = await validateFile(input.file)
   if (!check.ok) throw new Error(check.error)
   const path = buildStoragePath(input.tenantId, input.companyId, input.file.name, crypto.randomUUID())
-  const up = await db().storage.from(EVIDENCE_BUCKET).upload(path, input.file, { contentType: check.mime, upsert: false })
-  if (up.error) throw new Error('No se pudo subir el archivo. Intenta de nuevo.')
-  const { error } = await db().rpc('work_add_evidence', {
-    p_request: input.requestId, p_path: path, p_name: input.file.name, p_mime: check.mime, p_size: input.file.size, p_caption: input.caption,
-  })
-  if (error) {
-    await db().storage.from(EVIDENCE_BUCKET).remove([path])
-    throw new Error(error.message)
-  }
+  await sendEvidence({ requestId: input.requestId, path, name: input.file.name, mime: check.mime, size: input.file.size, caption: input.caption, body: input.file })
 }
 
 export async function evidenceUrl(path: string): Promise<string> {
@@ -623,10 +656,10 @@ export async function evidenceUrl(path: string): Promise<string> {
   return data.signedUrl
 }
 
-export async function submitWorkReport(input: { requestId: string; summary: string; checklist: boolean[]; signer: string; signature: string }): Promise<void> {
+export async function submitWorkReport(input: { requestId: string; summary: string; checklist: boolean[]; signer: string; signature: string; clientId: string }): Promise<void> {
   const { error } = await db().rpc('submit_work_report', {
     p_request: input.requestId, p_summary: input.summary, p_checklist: input.checklist.map((done) => ({ done })),
-    p_signer: input.signer, p_signature: input.signature,
+    p_signer: input.signer, p_signature: input.signature, p_client_id: input.clientId,
   })
   fail(error)
 }
@@ -690,3 +723,21 @@ export async function qssConnect(input: { tenantId: string; baseUrl: string; api
 }
 export const qssDisconnect = (tenantId: string) => qssPost('/api/qss/connect', 'DELETE', { tenantId }).then(() => undefined)
 export const qssSyncNow = (tenantId: string) => qssPost('/api/qss/sync', 'POST', { tenantId }).then(() => undefined)
+
+// ---------- Notificaciones push ----------
+
+export async function registerPushSubscription(sub: { endpoint: string; p256dh: string; auth: string }): Promise<void> {
+  const { error } = await db().rpc('register_push_subscription', { p_endpoint: sub.endpoint, p_p256dh: sub.p256dh, p_auth: sub.auth })
+  fail(error)
+}
+
+export async function removePushSubscription(endpoint: string): Promise<void> {
+  const { error } = await db().rpc('remove_push_subscription', { p_endpoint: endpoint })
+  fail(error)
+}
+
+export async function myPushEndpoints(): Promise<string[]> {
+  const { data, error } = await db().rpc('my_push_endpoints')
+  fail(error)
+  return (data as Array<{ endpoint: string }>).map((r) => r.endpoint)
+}

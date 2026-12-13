@@ -94,3 +94,11 @@
 - **Salida (opcional):** con «escritura de vuelta» activa, al iniciar el trabajo y al aprobarlo se encola un `PUT /api/work-orders/:id {status}` (tabla `qss_outbox`, reclamo con `SKIP LOCKED`, hasta 5 intentos con espera creciente). El estado «completada» solo lo pone QSS Communication cuando el personal aprobó el reporte.
 - **Secretos:** la clave `qss_live_…` y el secreto `whsec_…` se cifran con AES-256-GCM (`INTEGRATION_ENCRYPTION_KEY`) en el servidor; las columnas cifradas no tienen `GRANT` para ningún rol del navegador.
 - **SSRF:** solo `https` al dominio de QSS (sin rutas, credenciales, `localhost`, `.local`, IP privadas); se resuelve el DNS y se rechazan direcciones no públicas; sin redirecciones; 10 s de tiempo máximo; respuesta limitada a 2 MB. Limitación conocida: entre la resolución de DNS y la conexión podría cambiar la IP (*DNS rebinding*); la mitigación completa requeriría un *proxy* de salida con IP fija.
+
+## Sin conexión y push (Fase 5b)
+
+- **Cola local** (`lib/offlineQueue.ts`): cada acción se guarda primero en IndexedDB (por usuario) y luego se intenta enviar. Un error de red detiene el envío y conserva todo; un rechazo del servidor marca solo esa acción como fallida (reintentar/descartar) y bloquea únicamente ese trabajo. Un candado evita envíos dobles.
+- **Idempotencia en SQL:** check-in/out ignoran repeticiones; la evidencia se deduplica por (trabajo, ruta); el informe por `client_id`. Reenviar nunca duplica.
+- **Horas:** el cliente manda `client_at`, pero el servidor lo acota (no futuro, máx. 7 días atrás, nunca antes de la asignación ni del check-in). `created_at` siempre es del servidor. La condición de Apto se revalida al sincronizar: un check-in offline puede rechazarse después.
+- **Service worker** (`public/sw.js`): nunca intercepta `/api`, otros orígenes ni no-GET; navegación red primero con copia de `/index.html`; `/assets/*` cache-first. Los datos privados no se guardan en la caché del SW (solo un caché local que se borra al cerrar sesión).
+- **Push:** `push_subscriptions` solo acepta endpoints de servicios push conocidos; `notify()` marca `push_state='pending'` solo si hay suscripción; `/api/cron/send-push` reclama, envía con VAPID y descarta suscripciones 404/410. El mensaje solo lleva título y un enlace `/?open=<destino>`, sin contenido.

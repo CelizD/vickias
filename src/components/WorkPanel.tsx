@@ -1,9 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SignaturePad } from './SignaturePad'
+import { useAuth } from '../lib/auth'
+import { buildStoragePath, validateFile } from '../lib/documents'
+import { applyPending, type QueueItem } from '../lib/offlineQueue'
+import { performAction, useWorkQueue } from '../lib/workActions'
 import { ErrorNote } from './Shell'
 import {
   assignWork, cancelWork, createWorkRequest, currentPosition, evidenceUrl, listWorkRequests, reviewWork,
-  submitWorkReport, uploadEvidence, workAssignees, workCheckIn, workCheckOut, workDetail,
+  workAssignees, workDetail,
 } from '../lib/api'
 import { WORK_PRIORITY_LABEL, WORK_STATUS_LABEL, type WorkPriority, type WorkRequest } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
@@ -26,17 +30,29 @@ interface Props {
 }
 
 export function WorkPanel({ tenantId, role, companies, myMemberId }: Props) {
+  const { session } = useAuth()
+  const userId = session?.user.id
   const list = useAsync(() => listWorkRequests(tenantId), [tenantId])
+  const queue = useWorkQueue(userId)
   const [creating, setCreating] = useState(false)
+  const pendingCount = queue.items.length
+  // Al sincronizar (la cola se vacía o baja) se recarga la lista para ver lo que ya confirmó el servidor.
+  const lastCount = useRef(pendingCount)
+  useEffect(() => {
+    if (pendingCount < lastCount.current) list.reload()
+    lastCount.current = pendingCount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingCount])
   const [openId, setOpenId] = useState<string | null>(null)
   const items = list.data ?? []
   const open = items.find((w) => w.id === openId) ?? null
 
   if (open) {
-    return <WorkDetail key={open.id} work={open} tenantId={tenantId} role={role} myMemberId={myMemberId} onBack={() => setOpenId(null)} onChanged={list.reload} />
+    return <WorkDetail key={open.id} work={open} tenantId={tenantId} role={role} myMemberId={myMemberId} userId={userId} queue={queue} onBack={() => setOpenId(null)} onChanged={list.reload} />
   }
   return (
     <section>
+      <SyncStatus queue={queue} />
       <div className="row between">
         <h2>Trabajos</h2>
         {role === 'staff_manage' && (
@@ -102,19 +118,51 @@ function CreateForm({ companies, onDone }: { companies: Array<{ id: string; name
   )
 }
 
-function WorkDetail({ work: w, tenantId, role, myMemberId, onBack, onChanged }: { work: WorkRequest; tenantId: string; role: WorkRole; myMemberId?: string; onBack: () => void; onChanged: () => void }) {
-  const detail = useAsync(() => workDetail(w.id), [w.id, w.status, w.check_out_at])
+type Queue = ReturnType<typeof useWorkQueue>
+
+function SyncStatus({ queue }: { queue: Queue }) {
+  const pending = queue.items.filter((i) => i.state === 'pending').length
+  const failed = queue.items.filter((i) => i.state === 'failed')
+  if (queue.online && pending === 0 && failed.length === 0) return null
+  return (
+    <div className={`banner ${failed.length ? 'bad' : 'warn'}`} role="status">
+      {!queue.online && <p>Sin conexión. Puedes seguir trabajando: lo que hagas se guarda en este dispositivo y se enviará solo al volver la señal.</p>}
+      {pending > 0 && <p>{pending} acción(es) pendientes de enviar. {queue.online && <button className="btn" onClick={queue.flush}>Enviar ahora</button>}</p>}
+      {failed.map((f) => (
+        <p key={f.id}>
+          No se pudo enviar «{KIND_LABEL[f.kind]}»: {f.error}{' '}
+          <button className="btn" onClick={() => void queue.retry(f.id)}>Reintentar</button>{' '}
+          <button className="btn ghost" onClick={() => void queue.discard(f.id)}>Descartar</button>
+        </p>
+      ))}
+    </div>
+  )
+}
+
+const KIND_LABEL: Record<QueueItem['kind'], string> = { check_in: 'entrada', check_out: 'salida', evidence: 'evidencia', report: 'reporte' }
+
+function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onBack, onChanged }: { work: WorkRequest; tenantId: string; role: WorkRole; myMemberId?: string; userId?: string; queue: Queue; onBack: () => void; onChanged: () => void }) {
+  const view = applyPending(base, queue.items)
+  const w = view.work
+  const detail = useAsync(() => workDetail(base.id), [base.id, base.status, base.check_out_at])
+  const record = (kind: QueueItem['kind'], extra: Partial<QueueItem> = {}) => {
+    if (!userId) throw new Error('Sesión expirada.')
+    return performAction({ userId, workId: base.id, tenantId, companyId: base.external_company_id, kind, at: new Date().toISOString(), pos: null, ...extra })
+  }
   const canAssign = (role === 'staff_manage' || role === 'ext_admin') && (w.status === 'open' || w.status === 'assigned')
   const mine = !!myMemberId && w.assigned_member_id === myMemberId
   const canRun = mine && (role === 'ext_technician' || role === 'ext_admin')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
+  const [notice, setNotice] = useState<string | null>(null)
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true)
     setError(null)
+    setNotice(null)
     try {
-      await fn()
+      const r = await fn()
+      if (r === 'queued') setNotice('Guardado en este dispositivo. Se enviará solo cuando haya señal.')
       onChanged()
       detail.reload()
     } catch (e) {
@@ -132,21 +180,24 @@ function WorkDetail({ work: w, tenantId, role, myMemberId, onBack, onChanged }: 
       {w.description && <p>{w.description}</p>}
       {w.checklist.length > 0 && <ul>{w.checklist.map((c, i) => <li key={i}>{c}</li>)}</ul>}
       <p>Asignado a: <strong>{w.assignee_name ?? 'nadie todavía'}</strong> · Entrada: {fmt(w.check_in_at)} · Salida: {fmt(w.check_out_at)}</p>
-      <ErrorNote message={error ?? detail.error} />
+      <ErrorNote message={error ?? (queue.online ? detail.error : null)} />
+      {notice && <p className="banner warn" role="status">{notice}</p>}
+      <SyncStatus queue={queue} />
+      {view.pending.filter((p) => p.kind === 'evidence').length > 0 && <p className="muted">{view.pending.filter((p) => p.kind === 'evidence').length} evidencia(s) esperando para subir.</p>}
 
       {canAssign && <AssignBox work={w} busy={busy} onAssign={(m) => act(() => assignWork(w.id, m))} />}
 
       {canRun && w.status === 'assigned' && (
-        <button className="btn" disabled={busy} onClick={() => act(async () => workCheckIn(w.id, await currentPosition()))}>Registrar entrada</button>
+        <button className="btn" disabled={busy} onClick={() => act(async () => record('check_in', { pos: await currentPosition() }))}>Registrar entrada</button>
       )}
       {canRun && w.status === 'in_progress' && !w.check_out_at && (
-        <button className="btn" disabled={busy} onClick={() => act(async () => workCheckOut(w.id, await currentPosition()))}>Registrar salida</button>
+        <button className="btn" disabled={busy} onClick={() => act(async () => record('check_out', { pos: await currentPosition() }))}>Registrar salida</button>
       )}
       {canRun && (w.status === 'in_progress' || w.status === 'rework') && (
-        <EvidenceUpload tenantId={tenantId} work={w} onUploaded={() => detail.reload()} />
+        <EvidenceUpload tenantId={tenantId} work={w} onAdd={(e) => act(() => record('evidence', { evidence: e }))} />
       )}
       {canRun && ((w.status === 'in_progress' && w.check_out_at) || w.status === 'rework') && (
-        <ReportForm work={w} busy={busy} onSubmit={(v) => act(() => submitWorkReport({ requestId: w.id, ...v }))} />
+        <ReportForm work={w} busy={busy} onSubmit={(v) => act(() => record('report', { report: v }))} />
       )}
 
       {role === 'staff_manage' && w.status === 'submitted' && <ReviewBox busy={busy} onReview={(dec, note) => act(() => reviewWork(w.id, dec, note))} />}
@@ -217,7 +268,7 @@ function AssignBox({ work, busy, onAssign }: { work: WorkRequest; busy: boolean;
   )
 }
 
-function EvidenceUpload({ tenantId, work, onUploaded }: { tenantId: string; work: WorkRequest; onUploaded: () => void }) {
+function EvidenceUpload({ tenantId, work, onAdd }: { tenantId: string; work: WorkRequest; onAdd: (e: NonNullable<QueueItem['evidence']>) => Promise<unknown> }) {
   const [caption, setCaption] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -233,19 +284,24 @@ function EvidenceUpload({ tenantId, work, onUploaded }: { tenantId: string; work
         capture="environment"
         disabled={busy}
         onChange={async (e) => {
-          const file = e.target.files?.[0]
+          const input = e.target
+          const file = input.files?.[0]
           if (!file) return
           setBusy(true)
           setError(null)
           try {
-            await uploadEvidence({ tenantId, companyId: work.external_company_id, requestId: work.id, file, caption })
+            const check = await validateFile(file)
+            if (!check.ok) throw new Error(check.error)
+            await onAdd({
+              path: buildStoragePath(tenantId, work.external_company_id, file.name, crypto.randomUUID()),
+              name: file.name, mime: check.mime, size: file.size, caption, bytes: await file.arrayBuffer(),
+            })
             setCaption('')
-            onUploaded()
           } catch (err) {
             setError(err instanceof Error ? err.message : 'Error')
           } finally {
             setBusy(false)
-            e.target.value = ''
+            input.value = ''
           }
         }}
       />
@@ -253,14 +309,16 @@ function EvidenceUpload({ tenantId, work, onUploaded }: { tenantId: string; work
   )
 }
 
-function ReportForm({ work, busy, onSubmit }: { work: WorkRequest; busy: boolean; onSubmit: (v: { summary: string; checklist: boolean[]; signer: string; signature: string }) => void }) {
+function ReportForm({ work, busy, onSubmit }: { work: WorkRequest; busy: boolean; onSubmit: (v: { summary: string; checklist: boolean[]; signer: string; signature: string; clientId: string }) => void }) {
+  // Un mismo reporte conserva su identificador: si se reenvía, el servidor no lo duplica.
+  const clientId = useRef(crypto.randomUUID()).current
   const [summary, setSummary] = useState('')
   const [done, setDone] = useState<boolean[]>(work.checklist.map(() => false))
   const [signer, setSigner] = useState('')
   const [signature, setSignature] = useState<string | null>(null)
   const ready = summary.trim().length >= 10 && signer.trim().length >= 2 && !!signature
   return (
-    <form className="card form" onSubmit={(e) => { e.preventDefault(); if (signature) onSubmit({ summary, checklist: done, signer, signature }) }}>
+    <form className="card form" onSubmit={(e) => { e.preventDefault(); if (signature) onSubmit({ summary, checklist: done, signer, signature, clientId }) }}>
       <h3>Reporte</h3>
       {work.checklist.map((c, i) => (
         <label key={i} className="inline"><input type="checkbox" checked={done[i]} onChange={(e) => setDone(done.map((v, j) => (j === i ? e.target.checked : v)))} /> {c}</label>

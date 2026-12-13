@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { consumeOpenParam } from '../lib/pwa'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { BillingPanel, PlanBanner } from '../components/BillingPanel'
 import { DocumentsPanel } from '../components/DocumentsPanel'
@@ -29,7 +30,10 @@ const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcement
 /** Panel de la empresa cliente. */
 export function PanelPage({ memberships }: { memberships: TenantMembership[] }) {
   const [index, setIndex] = useState(0)
-  const [tab, setTab] = useState<Tab>('externos')
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = consumeOpenParam(['messages', 'announcements', 'documents', 'work'] as const)
+    return t ? FROM_TARGET[t] : 'externos'
+  })
   const current = memberships[Math.min(index, memberships.length - 1)]
   const canManage = current.role === 'admin' || current.role === 'coordinator'
   const companies = useAsync(() => listCompanies(current.tenant.id), [current.tenant.id])
