@@ -1,3 +1,4 @@
+import { initialOf } from '../lib/initial'
 import { useState, type FormEvent } from 'react'
 import { InviteBox } from './InviteBox'
 import { TechnicianCard } from './TechnicianCard'
@@ -67,9 +68,9 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
           const pending = (invites.data ?? []).filter((i) => i.external_company_id === c.id)
           const open = openId === c.id
           return (
-            <li key={c.id} className="card">
+            <li key={c.id} className="card company-card">
               <div className="row between">
-                <div>
+                <div className="who-block" data-initial={initialOf(c.name)}>
                   <strong>{c.name}</strong> <span className="badge">{KIND_LABEL[c.kind]}</span>{' '}
                   {c.status === 'suspended' && <span className="badge bad">Suspendida</span>}
                   <div className="muted">
@@ -89,11 +90,11 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
                   )}
                   <ul className="list">
                     {members.map((p) => (
-                      <li key={p.id}>
-                        <span>
+                      <li key={p.id} className="person">
+                        <span className="who-block" data-initial={initialOf(p.name)}>
                           <strong>{p.name}</strong> <span className="muted">{p.email}</span>
                         </span>
-                        <span>
+                        <span className="actions">
                           <span className="badge">{EXT_ROLE_LABEL[p.role]}</span>{' '}
                           {p.status === 'disabled' && <span className="badge bad">Deshabilitado</span>}{' '}
                           <button className="btn ghost" onClick={() => setCardId(cardId === p.id ? null : p.id)}>
@@ -128,6 +129,7 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
                   </ul>
                   {canManage && (
                     <>
+                      <div className="invite-block">
                       <h3>Invitar persona</h3>
                       <InviteBox
                         tenantId={tenant.id}
@@ -143,6 +145,7 @@ export function ExternalsPanel({ tenant, canManage }: { tenant: { id: string; na
                       >
                         {c.status === 'active' ? 'Suspender empresa externa' : 'Reactivar empresa externa'}
                       </button>
+                      </div>
                     </>
                   )}
                 </div>

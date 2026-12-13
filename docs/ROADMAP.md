@@ -84,3 +84,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Paneles, tablas y formularios: rejilla de campos, tablas con encabezado, sub-pestañas en cápsula, acciones discretas.
 - [x] Pantallas de Trabajos y Mensajes: estado por color, detalle en tarjeta, chat con burbujas y caja de respuesta; la revisión visual ahora incluye datos de ejemplo de ambas.
 - [x] Comunicados y Documentos: tarjetas por importancia, texto legible, barra de avance de cumplimiento.
+- [x] Externos y Equipo: círculo con inicial, personas en filas con acciones agrupadas, bloque de invitación y tarjeta de verificación en dos pasos.

@@ -72,6 +72,17 @@ const fixtures = {
     { id: 'a2', title: 'Cambio de horario de recepción de facturas', body: 'Recibimos facturas de lunes a jueves de 9:00 a 15:00.', severity: 'important', target: 'companies', requires_ack: false, ack_due_on: null, published_at: iso(-4), archived_at: null },
     { id: 'a3', title: 'Bienvenida al portal', body: 'Aquí encontrarás trabajos, documentos y mensajes.', severity: 'info', target: 'all', requires_ack: false, ack_due_on: null, published_at: iso(-20), archived_at: iso(-2) },
   ],
+  external_members: [
+    { id: 'e1', user_id: 'p1', external_company_id: 'c1', role: 'ext_admin', status: 'active' },
+    { id: 'e2', user_id: 'p2', external_company_id: 'c1', role: 'ext_technician', status: 'active' },
+    { id: 'e3', user_id: 'p3', external_company_id: 'c1', role: 'ext_technician', status: 'disabled' },
+  ],
+  profiles: [
+    { id: 'p1', full_name: 'Ana Pérez Rodríguez', email: 'ana@norte.example' },
+    { id: 'p2', full_name: 'Luis Gómez', email: 'luis@norte.example' },
+    { id: 'p3', full_name: 'Marta Ruiz', email: 'marta@norte.example' },
+  ],
+  invitations: [{ id: 'v1', kind: 'external', role: 'ext_technician', external_company_id: 'c1', email: 'nuevo.tecnico@norte.example', expires_at: iso(6), accepted_at: null, revoked_at: null }],
   my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
   tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],
@@ -166,6 +177,12 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: join(OUT, `${vp.name}-panel-${slug}.png`), fullPage: true })
       report(`${vp.name} panel/${label}`, await page.evaluate(overflowProbe))
     }
+    await page.click('nav.tabs > button:text-is("Externos")')
+    await page.waitForTimeout(250)
+    await page.click('button:text-is("Gestionar")')
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: join(OUT, `${vp.name}-externos-detalle.png`), fullPage: true })
+    report(`${vp.name} externos-detalle`, await page.evaluate(overflowProbe))
     // Detalle de un trabajo y de una conversación
     for (const [tab, link, name] of [['Trabajos', 'Mantenimiento de compresor 3', 'trabajo-detalle'], ['Mensajes', 'Acceso a planta para el martes', 'mensajes-detalle']]) {
       await page.click(`nav.tabs > button:text-is("${tab}")`)

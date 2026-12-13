@@ -325,3 +325,30 @@ legend { font-weight: 650; padding: 0 0.4rem; }
 .notice ul.plain { display: grid; gap: 0.2rem; }
 .cards > li.card > .row.between { align-items: flex-start; }
 .cards > li.card .badge { margin-left: 0.25rem; }
+
+/* ================= Externos y equipo ================= */
+.who-block { display: grid; grid-template-columns: auto 1fr; column-gap: 0.75rem; align-items: center; }
+.who-block::before { content: attr(data-initial); grid-row: 1 / span 3; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--brand-soft); color: var(--brand-dark); font-weight: 700; display: grid; place-items: center; }
+.who-block > * { grid-column: 2; min-width: 0; }
+.who-block > .badge { justify-self: start; }
+.person .who-block { grid-template-columns: auto 1fr; }
+.person .who-block::before { width: 2rem; height: 2rem; font-size: 0.9rem; }
+.person { align-items: center !important; }
+.person > .actions { justify-content: flex-end; }
+.company-card > .row.between { align-items: center; }
+.company-card .who-block > strong { font-size: 1.05rem; }
+.company-card .detail { margin-top: 1rem; padding-top: 1rem; display: grid; gap: 0.75rem; }
+.company-card .detail > .list { margin: 0; }
+.invite-block { padding: 1rem; margin-top: 0.5rem; background: #f7f9fe; border: 1px solid var(--line); border-radius: var(--radius); display: grid; gap: 0.6rem; }
+.invite-block > h3 { margin: 0; color: var(--ink); }
+.invite-block .row > input { flex: 1 1 16rem; }
+.twofa { display: grid; gap: 0.6rem; }
+.twofa > * { margin: 0; }
+.twofa .btn { justify-self: start; }
+.btn.ghost.danger { color: #b3261e; border-color: #efc4c0; margin-top: 0.25rem; justify-self: start; }
+.btn.ghost.danger:hover { background: #fdeceb; }
+.person .btn { white-space: nowrap; }
+@media (max-width: 767px) { .person > .actions { justify-content: flex-start; } }
+.person .who-block { width: 100%; justify-self: stretch; }
+.cards .invite-block .btn:not(.ghost):not(.link), .cards .twofa .btn:not(.ghost):not(.link) { background: var(--brand); color: #fff; padding: 0.55rem 0.95rem; font-size: 1rem; }
+.cards .invite-block .btn:not(.ghost):not(.link):hover:not(:disabled) { background: var(--brand-dark); }

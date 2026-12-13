@@ -1,3 +1,4 @@
+import { initialOf } from '../lib/initial'
 import { InviteBox } from './InviteBox'
 import { ErrorNote } from './Shell'
 import { listInvitations, listTeam, revokeInvitation, setTenant2faRequired, tenant2faStatus } from '../lib/api'
@@ -24,8 +25,8 @@ export function TeamPanel({ tenant, isAdmin }: { tenant: { id: string; name: str
       <ErrorNote message={team.error} />
       <ul className="list">
         {(team.data ?? []).map((p) => (
-          <li key={p.id}>
-            <span>
+          <li key={p.id} className="person">
+            <span className="who-block" data-initial={initialOf(p.name)}>
               <strong>{p.name}</strong> <span className="muted">{p.email}</span>
             </span>
             <span className="badge">{TENANT_ROLE_LABEL[p.role]}</span>
@@ -33,7 +34,7 @@ export function TeamPanel({ tenant, isAdmin }: { tenant: { id: string; name: str
         ))}
       </ul>
       {isAdmin && sec.data ? (
-        <div className="card">
+        <div className="card twofa">
           <h3>Verificación en dos pasos</h3>
           <p>
             {sec.data.required ? 'Exigida: todas las personas de tu empresa deben verificar un código al entrar.' : 'Opcional: cada persona decide si la activa.'}
@@ -50,6 +51,7 @@ export function TeamPanel({ tenant, isAdmin }: { tenant: { id: string; name: str
       ) : null}
       {isAdmin ? (
         <>
+          <div className="invite-block">
           <h3>Invitar al equipo</h3>
           <InviteBox
             tenantId={tenant.id}
@@ -58,6 +60,7 @@ export function TeamPanel({ tenant, isAdmin }: { tenant: { id: string; name: str
             roles={(Object.keys(TENANT_ROLE_LABEL) as TenantRole[]).map((r) => ({ value: r, label: TENANT_ROLE_LABEL[r] }))}
             onCreated={invites.reload}
           />
+          </div>
           {pending.length > 0 && (
             <>
               <h3>Invitaciones pendientes</h3>
