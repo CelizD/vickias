@@ -1261,3 +1261,80 @@ export async function listPurchaseOrders(tenantId: string, contractId?: string):
   fail(error)
   return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...(r as unknown as PurchaseOrderRow), amount: Number(r.amount) }))
 }
+
+// ---- Cotizaciones y facturas ----
+export const QUOTE_STATUS_LABEL = { submitted: 'Enviada', approved: 'Aprobada', rejected: 'Rechazada', withdrawn: 'Retirada' } as const
+export const INVOICE_STATUS_LABEL = { submitted: 'Enviada', approved: 'Aprobada', rejected: 'Rechazada', paid: 'Pagada' } as const
+export interface QuoteRow {
+  id: string; company_id: string; company_name: string; work_id: string | null; work_title: string | null; title: string; description: string
+  amount: number; currency: string; valid_until: string | null; status: keyof typeof QUOTE_STATUS_LABEL; decision_note: string; created_at: string
+}
+export interface InvoiceRow {
+  id: string; company_id: string; company_name: string; po_id: string | null; po_number: string | null; quote_id: string | null; quote_title: string | null
+  number: string; amount: number; currency: string; issued_on: string; due_on: string | null; notes: string
+  status: keyof typeof INVOICE_STATUS_LABEL; decision_note: string; paid_at: string | null; created_at: string
+}
+export interface QuoteInput { title: string; description: string; amount: string; currency: string; validUntil: string }
+export interface InvoiceInput { number: string; amount: string; currency: string; issuedOn: string; dueOn: string; notes: string; poId: string; quoteId: string }
+
+/** Monto obligatorio y positivo (cotizaciones y facturas). */
+function requiredAmount(text: string): number {
+  const n = parseAmount(text)
+  if (n === null || n <= 0) throw new Error('El monto debe ser mayor que cero.')
+  return n
+}
+const checkCurrency = (c: string) => { if (!/^[A-Za-z]{3}$/.test(c)) throw new Error('La moneda debe tener 3 letras (por ejemplo MXN).') }
+
+export async function submitQuote(tenantId: string, companyId: string, q: QuoteInput): Promise<string> {
+  const title = q.title.trim()
+  if (title.length < 3 || title.length > 160) throw new Error('El título debe tener entre 3 y 160 caracteres.')
+  const amount = requiredAmount(q.amount)
+  checkCurrency(q.currency)
+  const { data, error } = await db().rpc('submit_quote', {
+    p_tenant: tenantId, p_company: companyId, p_work: null, p_title: q.title, p_description: q.description,
+    p_amount: amount, p_currency: q.currency.toUpperCase(), p_valid_until: q.validUntil || null,
+  })
+  fail(error)
+  return data as string
+}
+export async function withdrawQuote(id: string): Promise<void> {
+  const { error } = await db().rpc('withdraw_quote', { p_quote: id })
+  fail(error)
+}
+export async function decideQuote(id: string, decision: 'approved' | 'rejected', note: string): Promise<void> {
+  if (decision === 'rejected' && note.trim().length < 3) throw new Error('Para rechazar escribe el motivo.')
+  const { error } = await db().rpc('decide_quote', { p_quote: id, p_decision: decision, p_note: note })
+  fail(error)
+}
+export async function listQuotes(tenantId: string, status?: string): Promise<QuoteRow[]> {
+  const { data, error } = await db().rpc('list_quotes', { p_tenant: tenantId, p_status: status ?? null })
+  fail(error)
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...(r as unknown as QuoteRow), amount: Number(r.amount) }))
+}
+export async function submitInvoice(tenantId: string, companyId: string, i: InvoiceInput): Promise<string> {
+  if (i.number.trim().length < 1 || i.number.trim().length > 60) throw new Error('El número de factura debe tener entre 1 y 60 caracteres.')
+  const amount = requiredAmount(i.amount)
+  checkCurrency(i.currency)
+  if (!i.issuedOn) throw new Error('Indica la fecha de emisión.')
+  if (i.dueOn && i.dueOn < i.issuedOn) throw new Error('El vencimiento no puede ser anterior a la emisión.')
+  const { data, error } = await db().rpc('submit_invoice', {
+    p_tenant: tenantId, p_company: companyId, p_po: i.poId || null, p_quote: i.quoteId || null, p_number: i.number, p_amount: amount,
+    p_currency: i.currency.toUpperCase(), p_issued_on: i.issuedOn, p_due_on: i.dueOn || null, p_notes: i.notes,
+  })
+  fail(error)
+  return data as string
+}
+export async function decideInvoice(id: string, decision: 'approved' | 'rejected', note: string): Promise<void> {
+  if (decision === 'rejected' && note.trim().length < 3) throw new Error('Para rechazar escribe el motivo.')
+  const { error } = await db().rpc('decide_invoice', { p_invoice: id, p_decision: decision, p_note: note })
+  fail(error)
+}
+export async function markInvoicePaid(id: string): Promise<void> {
+  const { error } = await db().rpc('mark_invoice_paid', { p_invoice: id })
+  fail(error)
+}
+export async function listInvoices(tenantId: string, status?: string): Promise<InvoiceRow[]> {
+  const { data, error } = await db().rpc('list_invoices', { p_tenant: tenantId, p_status: status ?? null })
+  fail(error)
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...(r as unknown as InvoiceRow), amount: Number(r.amount) }))
+}
