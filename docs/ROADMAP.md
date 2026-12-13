@@ -93,3 +93,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Soporte y Plan y facturación rediseñados (formulario, reportes con respuesta de soporte, plan con barra de uso y opciones de plan).
 - [x] Turnos y Seguridad: semana con navegación en píldora, hoy resaltado, turnos como etiquetas, columna de personas fija; veredicto de acceso en verde/rojo.
 - [x] Mensajes del proveedor: separadores por día, Ctrl+Enter para enviar y contador, etiqueta Cerrada.
+- [x] Pantalla de operador: resumen con cifras, búsqueda y filtro por estado, insignias por color, edición en cuadrícula.

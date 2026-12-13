@@ -37,7 +37,8 @@ function TenantRow({ t, plans, onSaved }: { t: OperatorTenant; plans: OperatorPl
     <li className="card">
       <div className="row between">
         <span>
-          <strong>{t.name}</strong> <span className="badge">{t.plan_code}</span> <span className="badge">{t.status}</span>{' '}
+          <strong>{t.name}</strong> <span className="badge">{t.plan_code}</span>{' '}
+          <span className={`badge ${t.status === 'active' || t.status === 'trialing' ? 'ok' : t.status === 'past_due' ? 'warn' : 'bad'}`}>{t.status}</span>{' '}
           {t.access === 'restricted' && <span className="badge bad">Restringida</span>}
           <div className="muted">
             {t.externals_active} externos activos · {t.companies} empresas externas · {t.staff} del personal
@@ -90,6 +91,10 @@ export function OperatorPage() {
   const plans = useAsync(() => (op.data ? operatorPlans() : Promise.resolve([])), [op.data])
   const deletions = useAsync(() => (op.data ? operatorDeletionRequests() : Promise.resolve([])), [op.data])
 
+  const [q, setQ] = useState('')
+  const [only, setOnly] = useState('')
+  const all = tenants.data ?? []
+  const shown = all.filter((t) => t.name.toLowerCase().includes(q.trim().toLowerCase()) && (!only || t.status === only))
   if (op.loading) return <main className="center">Cargando…</main>
   if (!op.data) {
     return (
@@ -102,9 +107,24 @@ export function OperatorPage() {
   return (
     <Shell title="Consola del operador" subtitle="Empresas, planes y precios">
       <ErrorNote message={tenants.error ?? plans.error ?? deletions.error} />
+      <div className="stat-row">
+        <div className="stat"><b>{all.length}</b><span>Empresas</span></div>
+        <div className="stat"><b>{all.filter((t) => t.status === 'active').length}</b><span>Activas</span></div>
+        <div className="stat"><b>{all.filter((t) => t.status === 'trialing').length}</b><span>En prueba</span></div>
+        <div className="stat"><b>{all.filter((t) => t.access === 'restricted' || t.status === 'past_due').length}</b><span>Con problema</span></div>
+        <div className="stat"><b>{all.reduce((n, t) => n + t.externals_active, 0)}</b><span>Externos activos</span></div>
+      </div>
       <h2>Empresas</h2>
+      <div className="filter">
+        <input type="search" aria-label="Buscar empresa" placeholder="Buscar empresa…" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Filtrar por estado" value={only} onChange={(e) => setOnly(e.target.value)}>
+          <option value="">Todos los estados</option>
+          {STATUSES.map((st) => <option key={st}>{st}</option>)}
+        </select>
+      </div>
+      {all.length > 0 && shown.length === 0 && <p className="muted">Ninguna empresa coincide.</p>}
       <ul className="cards">
-        {(tenants.data ?? []).map((t) => <TenantRow key={t.tenant_id} t={t} plans={plans.data ?? []} onSaved={tenants.reload} />)}
+        {shown.map((t) => <TenantRow key={t.tenant_id} t={t} plans={plans.data ?? []} onSaved={tenants.reload} />)}
       </ul>
       <h2>Solicitudes de baja de cuenta</h2>
       {(deletions.data ?? []).length === 0 ? (
