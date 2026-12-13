@@ -1085,3 +1085,42 @@ export async function technicianCard(tenantId: string, memberId: string): Promis
   if (!data) throw new Error('No se encontró la ficha.')
   return data as TechnicianCardData
 }
+
+// ---------- Evaluación de proveedores ----------
+
+export interface RatingInput { quality: number; punctuality: number; safety: number; comment: string }
+export interface UnratedWork { request_id: string; title: string; company_id: string; company_name: string; completed_at: string | null }
+export interface RatingSummaryRow { company_id: string; company_name: string; ratings: number; quality: number; punctuality: number; safety: number; overall: number }
+export interface WorkRating { id: string; request_id: string; title: string; company_id: string; company_name: string; quality: number; punctuality: number; safety: number; comment: string; created_at: string }
+
+export function checkRating(r: RatingInput): string | null {
+  for (const v of [r.quality, r.punctuality, r.safety]) {
+    if (!Number.isInteger(v) || v < 1 || v > 5) return 'Las calificaciones van de 1 a 5.'
+  }
+  if (r.comment.trim().length > 1000) return 'El comentario admite hasta 1000 caracteres.'
+  return null
+}
+export async function rateWork(requestId: string, r: RatingInput): Promise<void> {
+  const problem = checkRating(r)
+  if (problem) throw new Error(problem)
+  const { error } = await db().rpc('rate_work', { p_request: requestId, p_quality: r.quality, p_punctuality: r.punctuality, p_safety: r.safety, p_comment: r.comment })
+  fail(error)
+}
+export async function unratedWork(tenantId: string): Promise<UnratedWork[]> {
+  const { data, error } = await db().rpc('unrated_work', { p_tenant: tenantId })
+  fail(error)
+  return (data ?? []) as UnratedWork[]
+}
+export async function ratingSummary(tenantId: string): Promise<RatingSummaryRow[]> {
+  const { data, error } = await db().rpc('rating_summary', { p_tenant: tenantId })
+  fail(error)
+  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+    company_id: r.company_id as string, company_name: r.company_name as string, ratings: Number(r.ratings),
+    quality: Number(r.quality), punctuality: Number(r.punctuality), safety: Number(r.safety), overall: Number(r.overall),
+  }))
+}
+export async function listWorkRatings(tenantId: string, companyId?: string): Promise<WorkRating[]> {
+  const { data, error } = await db().rpc('list_work_ratings', { p_tenant: tenantId, p_company: companyId ?? null })
+  fail(error)
+  return (data ?? []) as WorkRating[]
+}

@@ -14,5 +14,7 @@
 
 - [x] **Fase 9 · Perfil (entregas A, B y C hechas):** datos personales (nombre, puesto, teléfono), contacto de emergencia visible solo para el propio usuario, foto privada (2 MB, JPG/PNG/WebP) y lista de organizaciones con rol. El correo ya no se edita desde el cliente. Entrega B hecha: cambio de contraseña, cerrar sesión en todos los dispositivos y solicitud de baja (la atiende un operador; no se borra nada automáticamente). Verificación en dos pasos (2FA) NO incluida a propósito: sin exigirla en el servidor sería una falsa seguridad. Entrega C hecha: especialidades y años de experiencia, ficha del técnico (la ven el personal y el responsable de su proveedor: datos, aptitud, documentos personales y cursos; nunca el contacto de emergencia) y preferencias de aviso (correo, push y categorías silenciadas; la campana siempre recibe). Pendiente de la fase: 2FA con exigencia en el servidor, disponibilidad del técnico. Idioma y zona horaria quedaron fuera a propósito: la app aún no está traducida y no tendrían efecto.
 
+- [x] **Fase 10 · Evaluación de proveedores:** el personal (admin/coordinador) califica cada trabajo completado de 1 a 5 en calidad, puntualidad y seguridad con comentario; promedios por proveedor e historial; el responsable del proveedor ve solo lo suyo y recibe un aviso la primera vez. Sin acceso directo a la tabla.
+
 ## Pendiente por definir
 Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o con cobro.
