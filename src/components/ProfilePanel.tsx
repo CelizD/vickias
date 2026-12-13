@@ -1,3 +1,5 @@
+import { ThemeSwitch } from './ThemeSwitch'
+import { useWide } from '../lib/useWide'
 import { MfaSettings } from './MfaPanel'
 import type { ChangeEvent, FormEvent } from 'react'
 import { useEffect, useRef, useState } from 'react'
@@ -387,9 +389,11 @@ function OrganizationsTab() {
 
 export function ProfilePanel({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<'datos' | 'organizaciones' | 'avisos' | 'seguridad'>('datos')
+  const wide = useWide()
   return (
     <section className="card" aria-label="Mi perfil">
       <h2>Mi perfil</h2>
+      {!wide && <div className="profile-theme"><ThemeSwitch /></div>}
       <nav className="tabs">
         <button type="button" className={tab === 'datos' ? 'active' : ''} onClick={() => setTab('datos')}>Mis datos</button>
         <button type="button" className={tab === 'organizaciones' ? 'active' : ''} onClick={() => setTab('organizaciones')}>Mis organizaciones</button>

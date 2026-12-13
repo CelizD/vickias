@@ -201,6 +201,15 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: join(OUT, `${vp.name}-${name}.png`), fullPage: true })
       report(`${vp.name} ${name}`, await page.evaluate(overflowProbe))
     }
+    for (const theme of ['dark', 'high-contrast']) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
+      for (const tab of ['Trabajos', 'Documentos']) {
+        await page.click(`nav.tabs > button:text-is("${tab}")`)
+        await page.waitForTimeout(250)
+        await page.screenshot({ path: join(OUT, `${vp.name}-${theme}-${tab.toLowerCase()}.png`), fullPage: true })
+      }
+    }
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
     // Perfil abierto y campana de avisos
     await page.click('button:text-is("Mi perfil")')
     await page.waitForTimeout(250)

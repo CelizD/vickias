@@ -44,9 +44,20 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
     ['soporte', 'Soporte'],
   ]
 
+  const nav = (
+    <nav className="tabs main" aria-label="Secciones">
+            {tabs.map(([key, label]) => (
+              <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+  )
+
   return (
     <Shell
       guide="external"
+      nav={nav}
       title={m.company.name}
       subtitle={`Trabajas con ${m.tenant.name}`}
       right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
@@ -66,14 +77,6 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       <p className="muted">
         Tu rol: <span className="badge">{EXT_ROLE_LABEL[m.role]}</span>
       </p>
-      <div className="with-side">
-      <nav className="tabs" aria-label="Secciones">
-        {tabs.map(([key, label]) => (
-          <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-      </nav>
       <section className="side-main">
       {tab === 'comunicados' && (
         <AnnouncementsPanel key={`a-${m.id}`} tenantId={m.tenant.id} mode="external" canPublish={false} canAck={canWrite} companies={[m.company]} />
@@ -102,7 +105,6 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {tab === 'evaluaciones' && isLead && <RatingsPanel key={`r-${m.id}`} tenantId={m.tenant.id} canManage={false} />}
       {tab === 'equipo' && isLead && <TeamSection key={`t-${m.id}`} membership={m} />}
       </section>
-      </div>
     </Shell>
   )
 }

@@ -63,8 +63,21 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
   const companies = useAsync(() => listCompanies(current.tenant.id), [current.tenant.id])
   const list = (companies.data ?? []).filter((c) => c.status === 'active').map((c) => ({ id: c.id, name: c.name }))
 
+  const nav = (
+    <nav className="tabs main" aria-label="Secciones">
+            {GROUPS.map(([group, keys]) => [
+              <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
+              ...keys.map((key) => (
+                <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
+                  {TABS.find(([k]) => k === key)?.[1]}
+                </button>
+              )),
+            ])}
+          </nav>
+  )
+
   return (
-    <Shell title={current.tenant.name} subtitle="Panel de la empresa" guide="staff" right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}>
+    <Shell title={current.tenant.name} subtitle="Panel de la empresa" guide="staff" nav={nav} right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}>
       {memberships.length > 1 && (
         <label className="inline">
           Empresa:{' '}
@@ -78,17 +91,6 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
         </label>
       )}
       <PlanBanner key={current.tenant.id} tenantId={current.tenant.id} />
-      <div className="with-side">
-      <nav className="tabs" aria-label="Secciones">
-        {GROUPS.map(([group, keys]) => [
-          <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
-          ...keys.map((key) => (
-            <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
-              {TABS.find(([k]) => k === key)?.[1]}
-            </button>
-          )),
-        ])}
-      </nav>
       <section className="side-main">
       {tab === 'externos' && <ExternalsPanel key={current.tenant.id} tenant={current.tenant} canManage={canManage} />}
       {tab === 'trabajos' && <WorkPanel key={current.tenant.id} tenantId={current.tenant.id} role={canManage ? 'staff_manage' : 'staff_view'} companies={list} />}
@@ -119,7 +121,6 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       {tab === 'qss' && <QssPanel key={current.tenant.id} tenantId={current.tenant.id} isAdmin={current.role === 'admin'} canOffer={canManage} companies={list} />}
       {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} />}
       </section>
-      </div>
     </Shell>
   )
 }
