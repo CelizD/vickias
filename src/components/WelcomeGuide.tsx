@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { BrandLogo } from './BrandLogo'
 
 export type GuideKind = 'staff' | 'external'
 
@@ -28,6 +29,7 @@ export const GUIDE_STEPS: Record<GuideKind, { title: string; steps: string[] }> 
   },
 }
 
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 const key = (userId: string, kind: GuideKind) => `qssc:welcome:${userId}:${kind}`
 export const guideSeen = (userId: string, kind: GuideKind): boolean => {
   try { return localStorage.getItem(key(userId, kind)) === '1' } catch { return true }
@@ -36,15 +38,34 @@ const markSeen = (userId: string, kind: GuideKind) => { try { localStorage.setIt
 
 /** Guía corta de primeros pasos: se muestra sola la primera vez y se reabre con el botón «Guía». */
 export function WelcomeGuide({ userId, kind, open, onClose }: { userId: string; kind: GuideKind; open: boolean; onClose: () => void }) {
+  const close = () => { markSeen(userId, kind); onClose() }
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { markSeen(userId, kind); onClose() } }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, userId, kind, onClose])
   if (!open) return null
   const g = GUIDE_STEPS[kind]
-  const close = () => { markSeen(userId, kind); onClose() }
   return (
-    <section className="card" role="dialog" aria-label={g.title}>
-      <h2>{g.title}</h2>
-      <ol>{g.steps.map((s) => <li key={s}>{s}</li>)}</ol>
-      <button className="btn" onClick={close}>Entendido</button>
-    </section>
+    <div className="guide-backdrop">
+      <section className="guide" role="dialog" aria-modal="true" aria-label={g.title}>
+        <BrandLogo height={44} />
+        <h2>{g.title}</h2>
+        <p className="muted">Estos son los pasos principales. Puedes volver a verlos con el botón «Guía».</p>
+        <ol className="guide-steps">
+          {g.steps.map((s) => {
+            const i = s.indexOf(':')
+            return (
+              <li key={s}>
+                {i > 0 ? <><strong>{s.slice(0, i)}</strong><span>{cap(s.slice(i + 1).trim())}</span></> : <span>{s}</span>}
+              </li>
+            )
+          })}
+        </ol>
+        <button className="btn" onClick={close}>Entendido</button>
+      </section>
+    </div>
   )
 }
 

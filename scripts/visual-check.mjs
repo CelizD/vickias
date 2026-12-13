@@ -193,6 +193,11 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: join(OUT, `${vp.name}-panel-${slug}.png`), fullPage: true })
       report(`${vp.name} panel/${label}`, await page.evaluate(overflowProbe))
     }
+    await page.click('button:text-is("Guía")')
+    await page.waitForSelector('.guide')
+    await page.screenshot({ path: join(OUT, `${vp.name}-guia.png`) })
+    report(`${vp.name} guia`, await page.evaluate(overflowProbe))
+    await page.click('button:text-is("Entendido")')
     await page.click('nav.tabs > button:text-is("Externos")')
     await page.waitForTimeout(250)
     await page.click('button:text-is("Gestionar")')
