@@ -41,7 +41,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { data: { full_name: fullName.trim() } },
+          // El enlace del correo vuelve a esta misma dirección (debe estar en Redirect URLs de Supabase).
+          options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin },
         })
         if (error) return error.message
         // Si el proyecto exige confirmar el correo no hay sesión todavía.
