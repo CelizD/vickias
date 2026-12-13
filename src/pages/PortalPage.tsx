@@ -42,6 +42,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
 
   return (
     <Shell
+      guide="external"
       title={m.company.name}
       subtitle={`Trabajas con ${m.tenant.name}`}
       right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}

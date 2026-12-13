@@ -9,6 +9,7 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
   const [email, setEmail] = useState(fixedEmail ?? '')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
+  const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -17,6 +18,10 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
     setError(null)
     if (mode === 'register' && password.length < 10) {
       setError('La contraseña debe tener al menos 10 caracteres.')
+      return
+    }
+    if (mode === 'register' && !accepted) {
+      setError('Debes aceptar los términos de uso y el aviso de privacidad para crear tu cuenta.')
       return
     }
     setBusy(true)
@@ -56,6 +61,12 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
         />
       </label>
+      {mode === 'register' && (
+        <label className="inline">
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />{' '}
+          Acepto los <a href="/terminos" target="_blank" rel="noopener">términos de uso</a> y el <a href="/privacidad" target="_blank" rel="noopener">aviso de privacidad</a>
+        </label>
+      )}
       <ErrorNote message={error} />
       <button className="btn" disabled={busy}>
         {busy ? 'Un momento…' : mode === 'login' ? 'Entrar' : 'Crear cuenta'}

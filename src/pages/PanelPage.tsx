@@ -54,7 +54,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
   const list = (companies.data ?? []).filter((c) => c.status === 'active').map((c) => ({ id: c.id, name: c.name }))
 
   return (
-    <Shell title={current.tenant.name} subtitle="Panel de la empresa" right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}>
+    <Shell title={current.tenant.name} subtitle="Panel de la empresa" guide="staff" right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}>
       {memberships.length > 1 && (
         <label className="inline">
           Empresa:{' '}

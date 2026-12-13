@@ -3,11 +3,14 @@ import { useState } from 'react'
 import { exportMyData } from '../lib/api'
 import { ProfilePanel } from './ProfilePanel'
 import { useAuth } from '../lib/auth'
+import { WelcomeGuide, useGuide, type GuideKind } from './WelcomeGuide'
+import { LegalLinks } from './LegalLinks'
 
-export function Shell({ title, subtitle, right, children }: { title: string; subtitle?: string; right?: ReactNode; children: ReactNode }) {
+export function Shell({ title, subtitle, right, guide, children }: { title: string; subtitle?: string; right?: ReactNode; guide?: GuideKind; children: ReactNode }) {
   const { session, signOut } = useAuth()
   const [exportError, setExportError] = useState<string | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
+  const welcome = useGuide(session?.user.id, guide)
   async function download() {
     setExportError(null)
     try {
@@ -31,6 +34,7 @@ export function Shell({ title, subtitle, right, children }: { title: string; sub
         </div>
         <div className="topbar-right">
           {right}
+          {guide && <button className="btn ghost" onClick={welcome.reopen}>Guía</button>}
           <button className="btn ghost" onClick={() => setProfileOpen((v) => !v)}>Mi perfil</button>
           <span className="muted">{session?.user.email}</span>
           <button className="btn ghost" onClick={() => void download()}>
@@ -44,8 +48,10 @@ export function Shell({ title, subtitle, right, children }: { title: string; sub
       <main className="content">
         <ErrorNote message={exportError} />
         {profileOpen ? <ProfilePanel onClose={() => setProfileOpen(false)} /> : null}
+        {guide && session && <WelcomeGuide userId={session.user.id} kind={guide} open={welcome.open} onClose={welcome.close} />}
         <h1>{title}</h1>
         {children}
+        <LegalLinks />
       </main>
     </div>
   )

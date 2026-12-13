@@ -8,7 +8,7 @@
 5. **Resend:** dominio verificado (SPF, DKIM) y `MAIL_FROM` de ese dominio.
 6. **Push:** claves VAPID; probar en un Android y en un iPhone con la app instalada.
 7. **QSS real:** conectar una empresa de prueba y validar el formato de la lista de OT y los permisos de la clave API.
-8. **Legal:** publicar aviso de privacidad y términos (el botón «Descargar mis datos» ya existe). Definir quién es responsable del tratamiento de los datos de los técnicos externos (la empresa contratante).
+8. **Legal:** las páginas `/privacidad` y `/terminos` existen como BORRADOR: llena `VITE_LEGAL_ENTITY`, `VITE_LEGAL_ADDRESS` y `VITE_LEGAL_EMAIL` en Vercel, y que un abogado revise y complete los textos marcados con `[…]` antes de abrir al público (el botón «Descargar mis datos» ya existe). Definir quién es responsable del tratamiento de los datos de los técnicos externos (la empresa contratante).
 9. **Prueba en campo:** un técnico real, sin señal, con fotos y firma (ver «Sin conexión» en ARCHITECTURE).
 
 ## Qué protege la app (resumen)

@@ -1,3 +1,4 @@
+import { LEGAL_VERSION } from './legal'
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { cacheClear } from './cache'
@@ -42,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: email.trim(),
           password,
           // El enlace del correo vuelve a esta misma dirección (debe estar en Redirect URLs de Supabase).
-          options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin },
+          options: { data: { full_name: fullName.trim(), terms_version: LEGAL_VERSION, terms_accepted_at: new Date().toISOString() }, emailRedirectTo: window.location.origin },
         })
         if (error) return error.message
         // Si el proyecto exige confirmar el correo no hay sesión todavía.

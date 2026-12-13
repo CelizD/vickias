@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
 vi.mock('../src/lib/supabase', () => ({ supabase: { auth }, isSupabaseConfigured: true }))
 
 import { AuthProvider, useAuth } from '../src/lib/auth'
+import { LEGAL_VERSION } from '../src/lib/legal'
 
 afterEach(cleanup)
 
@@ -30,7 +31,7 @@ describe('registro', () => {
     expect(auth.signUp).toHaveBeenCalledWith({
       email: 'ana@example.com',
       password: 'secreta123',
-      options: { data: { full_name: 'Ana' }, emailRedirectTo: window.location.origin },
+      options: { data: { full_name: 'Ana', terms_version: LEGAL_VERSION, terms_accepted_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/) }, emailRedirectTo: window.location.origin },
     })
     await waitFor(() => expect(result).toMatch(/Revisa tu correo/))
   })
