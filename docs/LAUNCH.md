@@ -1,0 +1,33 @@
+# Lista de lanzamiento y operación
+
+## Antes de salir (en orden)
+1. **Supabase:** crear proyecto, aplicar `supabase/migrations/*` en orden (CLI `supabase db push`). Activar *Point-in-Time Recovery* (plan Pro) o, como mínimo, copias diarias. Confirmar en *Auth → Providers* el correo y la confirmación de correo; en *Auth → URL* poner la URL pública.
+2. **Revisar RLS en el proyecto real:** correr `select tablename from pg_tables where schemaname='public' and not rowsecurity;` (debe salir vacío) y el *Security Advisor* de Supabase.
+3. **Vercel (plan Pro):** variables de `.env.example`; `CRON_SECRET` aleatorio (≥ 32 caracteres); `INTEGRATION_ENCRYPTION_KEY` con `openssl rand -hex 32` (guardarla fuera de Vercel también: si se pierde, hay que reconectar QSS en cada empresa).
+4. **Stripe:** productos/precios finales, cargar sus IDs en la tabla `plans`, webhook a `/api/stripe-webhook`, probar con tarjeta de prueba y cancelación.
+5. **Resend:** dominio verificado (SPF, DKIM) y `MAIL_FROM` de ese dominio.
+6. **Push:** claves VAPID; probar en un Android y en un iPhone con la app instalada.
+7. **QSS real:** conectar una empresa de prueba y validar el formato de la lista de OT y los permisos de la clave API.
+8. **Legal:** publicar aviso de privacidad y términos (el botón «Descargar mis datos» ya existe). Definir quién es responsable del tratamiento de los datos de los técnicos externos (la empresa contratante).
+9. **Prueba en campo:** un técnico real, sin señal, con fotos y firma (ver «Sin conexión» en ARCHITECTURE).
+
+## Qué protege la app (resumen)
+- Aislamiento por empresa con RLS forzada; escrituras solo por funciones; claves de servicio solo en servidor.
+- Límite de peticiones en webhook de QSS, conexión de QSS, cobro y envío de invitaciones (`rate_limits`, 429 con `Retry-After`).
+- Cabeceras: CSP estricta, HSTS, sin *frames*, `nosniff`.
+- Retención semanal (`/api/cron/retention`): notificaciones leídas > 180 días (o cualquiera > 365), eventos y envíos de QSS > 90 días, invitaciones sin usar > 90 días. La bitácora de auditoría y los trabajos no se borran.
+
+## Operación
+- **Salud:** `GET /api/health` (sin secretos). Monitorizarlo con un servicio externo (UptimeRobot o similar).
+- **Registros:** errores en los registros de Vercel con prefijos fijos: `qss-webhook failed`, `rate-limit failed`, `send-push`, `retention failed`, `ui-error`. Ningún registro incluye claves ni cuerpos de mensajes.
+- **Cron atascado:** `notifications.push_state='sending'` o `qss_outbox.state='sending'` se recuperan solos tras 5 minutos; `failed` en la bandeja de salida se reintenta con espera creciente.
+- **Rotar `CRON_SECRET`:** cambiarlo en Vercel y volver a desplegar.
+- **Rotar `INTEGRATION_ENCRYPTION_KEY`:** no hay rotación automática; reconectar QSS en cada empresa tras el cambio.
+- **Solicitud de acceso a datos:** la propia persona usa «Descargar mis datos». **Borrado de cuenta:** pendiente de automatizar; hoy se hace desde el panel de Supabase (Auth → borrar usuario) y se elimina en cascada su pertenencia y notificaciones; la bitácora conserva el hecho sin el nombre (`actor_id` pasa a nulo).
+- **Restaurar:** restaurar copia en un proyecto nuevo, aplicar migraciones faltantes, apuntar las variables y probar `/api/health`.
+
+## Límites conocidos al lanzar
+- Nada se ha probado contra Supabase, Stripe, Resend, QSS ni push reales: el primer despliegue de prueba es parte del lanzamiento.
+- Límite de peticiones por IP: detrás de una red compartida (oficina) varios usuarios comparten el cupo.
+- Sin segundo factor de autenticación (depende de Supabase Auth: activarlo para administradores es recomendable).
+- Sin borrado de cuenta automático ni anonimización de la bitácora más allá de lo descrito.

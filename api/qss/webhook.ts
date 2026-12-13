@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { adminClient } from '../_lib/stripe'
 import { handleWebhook } from '../_lib/qss'
 import { encryptionKey, webhookDeps } from '../_lib/qssRuntime'
+import { allow, clientIp, LIMITS } from '../_lib/rateLimit'
 
 // La firma se calcula sobre los bytes exactos del cuerpo.
 export const config = { api: { bodyParser: false } }
@@ -28,6 +29,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const key = encryptionKey()
   if (!admin || !key) {
     res.status(500).json({ error: 'Servidor sin configurar' })
+    return
+  }
+  if (!(await allow(admin, LIMITS.webhook, `${req.query.c ?? ''}:${clientIp(req.headers)}`))) {
+    res.setHeader('Retry-After', '60')
+    res.status(429).json({ error: 'Demasiadas peticiones' })
     return
   }
   try {

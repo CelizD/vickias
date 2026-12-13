@@ -68,3 +68,6 @@ Nota: según el plan de QSS, la API y los webhooks pueden requerir el plan Enter
 4. En iPhone el push solo funciona con la app instalada en pantalla de inicio.
 
 Sin las claves, la app funciona igual y el push queda desactivado. Pendiente de probar en dispositivos reales.
+
+## Lanzamiento
+Ver `docs/LAUNCH.md` (lista de pasos, operación y límites conocidos).

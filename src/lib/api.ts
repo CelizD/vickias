@@ -741,3 +741,10 @@ export async function myPushEndpoints(): Promise<string[]> {
   fail(error)
   return (data as Array<{ endpoint: string }>).map((r) => r.endpoint)
 }
+
+/** Descarga de datos personales (derecho de acceso): todo lo que el servidor guarda sobre quien llama. */
+export async function exportMyData(): Promise<Record<string, unknown>> {
+  const { data, error } = await db().rpc('export_my_data')
+  fail(error)
+  return data as Record<string, unknown>
+}

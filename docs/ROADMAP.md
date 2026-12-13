@@ -8,7 +8,7 @@
 - [x] **Fase 5 · Trabajo en campo:** solicitudes de trabajo (prioridad, lista de revisión, fecha límite), asignación solo a personas «Apto» (se revalida al registrar entrada), entrada/salida con ubicación opcional, evidencias privadas (JPG/PNG/PDF ≤10 MB), reporte con lista marcada y firma de quien recibe, revisión (aprobar o pedir correcciones con reenvío), cancelación, historial y avisos.
 - [x] **Fase 5b · Modo sin conexión y push:** PWA instalable, cola local (IndexedDB) de check-in/out, fotos e informe con envío idempotente, y push web. Límites: sin *Background Sync* (se envía al abrir la app o al volver la señal); fotos sin comprimir; no probado en dispositivos reales ni con servicios push reales.
 - [x] **Fase 6 · Integración con QSS (camino A, sin cambios en QSS):** conexión con clave API y secreto de webhook (cifrados), webhooks firmados `X-QSS-Signature` (OT creada/completada), barrido de respaldo cada 15 min, el coordinador ofrece OT elegidas a una empresa externa, escritura de vuelta opcional (iniciar / completar) con reintentos. Pendiente por validar contra un QSS real (formato exacto de la lista de OT y permisos de la clave).
-- [ ] **Fase 7 · Endurecimiento y lanzamiento.**
+- [x] **Fase 7 · Endurecimiento y lanzamiento (parte de código):** límite de peticiones en rutas públicas/costosas, retención semanal, descarga de datos personales, pantalla de error, pruebas de configuración de despliegue y lista de lanzamiento (`docs/LAUNCH.md`). Lo que falta es operativo y necesita tus cuentas: desplegar, probar con servicios reales y cumplir la lista.
 
 ## Pendiente por definir
 Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o con cobro.

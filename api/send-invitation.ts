@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { sendInvitationEmail, type InvitationRecord } from './_lib/invitation'
 import { createMailer, resolveAppUrl } from './_lib/mail'
+import { allow, clientIp, LIMITS } from './_lib/rateLimit'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')
@@ -17,6 +18,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  if (!(await allow(admin, LIMITS.invitation, clientIp(req.headers)))) {
+    res.setHeader('Retry-After', '3600')
+    res.status(429).json({ error: 'Demasiados envíos. Intenta más tarde.' })
+    return
+  }
   const mailer = createMailer(process.env)
   try {
     const result = await sendInvitationEmail(

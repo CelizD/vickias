@@ -4,6 +4,7 @@ import { pollConnections, validateBaseUrl } from '../_lib/qss'
 import { encryptionKey, qssClient, requireTenantAdmin, syncDeps } from '../_lib/qssRuntime'
 import { resolveAppUrl } from '../_lib/mail'
 import { adminClient } from '../_lib/stripe'
+import { allow, clientIp, LIMITS } from '../_lib/rateLimit'
 
 /** POST: conecta (o reconecta) QSS. DELETE: desconecta. Solo administradores de la empresa. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -18,6 +19,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const appUrl = resolveAppUrl(process.env.APP_URL)
   if (!admin || !key || !appUrl) {
     res.status(500).json({ error: 'Servidor sin configurar' })
+    return
+  }
+  if (!(await allow(admin, LIMITS.connect, clientIp(req.headers)))) {
+    res.setHeader('Retry-After', '600')
+    res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos.' })
     return
   }
   const body = (req.body ?? {}) as Record<string, unknown>

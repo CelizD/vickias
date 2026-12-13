@@ -56,6 +56,7 @@ const api = vi.hoisted(() => {
     createCompany: vi.fn(noop),
     setCompanyStatus: vi.fn(noop),
     workRow,
+    exportMyData: vi.fn(() => Promise.resolve({ profile: { email: 'yo@example.com' } })),
     listWorkRequests: vi.fn(() => Promise.resolve([api.workRow()])),
     workDetail: vi.fn((): Promise<Record<string, any>> => Promise.resolve({ events: [{ id: 'e1', kind: 'created', lat: null, lng: null, note: '', created_at: '2026-12-13T10:00:00Z' }], evidence: [], reports: [] })),
     workAssignees: vi.fn(() => Promise.resolve([{ member_id: 'm1', name: 'Luis Apto', role: 'ext_technician', apt: true }, { member_id: 'm2', name: 'Pepe Vencido', role: 'ext_technician', apt: false }])),

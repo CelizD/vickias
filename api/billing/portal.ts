@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { openPortal } from '../_lib/billing'
 import { adminClient, checkoutDeps, stripeClient } from '../_lib/stripe'
+import { allow, clientIp, LIMITS } from '../_lib/rateLimit'
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')
@@ -13,6 +14,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const stripe = stripeClient()
   if (!admin || !stripe) {
     res.status(500).json({ error: 'Servidor sin configurar' })
+    return
+  }
+  if (!(await allow(admin, LIMITS.billing, clientIp(req.headers)))) {
+    res.setHeader('Retry-After', '600')
+    res.status(429).json({ error: 'Demasiadas peticiones. Intenta más tarde.' })
     return
   }
   const body = (req.body ?? {}) as { tenantId?: unknown; planCode?: unknown }
