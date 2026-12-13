@@ -88,3 +88,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Incidentes y Contratos: color por gravedad y vigencia, detalle de incidente en tarjeta, acciones agrupadas.
 - [x] Identidad QSS: logotipo de QSS Communication, tipografía Inter, paleta azul QSS con acento naranja, barra superior clara, botones en píldora e inicio de sesión como el de QSS; íconos de la app con el logotipo.
 - [x] Estilo QSS completo: barra lateral a pantalla completa con logotipo (escritorio), modos oscuro y alto contraste con selector «Apariencia», favicon con el logotipo.
+- [x] Cotizaciones y facturas: resumen con contadores, tarjetas con monto destacado y franja de color por estado.

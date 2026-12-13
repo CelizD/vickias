@@ -27,7 +27,7 @@ function useAction(after: () => void) {
 function Decision({ onDecide, busy }: { onDecide: (d: 'approved' | 'rejected', note: string) => void; busy: boolean }) {
   const [note, setNote] = useState('')
   return (
-    <span>
+    <span className="decision">
       <input aria-label="Nota o motivo" placeholder="Nota (obligatoria al rechazar)" value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />{' '}
       <button className="btn" disabled={busy} onClick={() => onDecide('approved', note)}>Aprobar</button>{' '}
       <button className="btn" disabled={busy} onClick={() => onDecide('rejected', note)}>Rechazar</button>
@@ -56,7 +56,7 @@ export function BillingDocsPanel({ tenantId, canManage, canSubmit, companyId }: 
       <h2>Cotizaciones y facturas</h2>
       <ErrorNote message={quotes.error ?? invoices.error ?? orders.error} />
       {canSubmit && companyId && !form && (
-        <p>
+        <p className="actions">
           <button className="btn" onClick={() => setForm('quote')}>Nueva cotización</button>{' '}
           <button className="btn" onClick={() => setForm('invoice')}>Nueva factura</button>
         </p>
@@ -99,20 +99,27 @@ export function BillingDocsPanel({ tenantId, canManage, canSubmit, companyId }: 
         </div>
       )}
 
+      <div className="stat-row">
+        <div className="stat"><b>{(quotes.data ?? []).filter((q) => q.status === 'submitted').length}</b><span>Cotizaciones por revisar</span></div>
+        <div className="stat"><b>{(invoices.data ?? []).filter((i) => i.status === 'submitted').length}</b><span>Facturas por aprobar</span></div>
+        <div className="stat"><b>{(invoices.data ?? []).filter((i) => i.status === 'approved').length}</b><span>Facturas por pagar</span></div>
+        <div className={`stat ${(invoices.data ?? []).some((i) => isOverdue(i)) ? 'stat-bad' : ''}`}><b>{(invoices.data ?? []).filter((i) => isOverdue(i)).length}</b><span>Facturas vencidas</span></div>
+      </div>
+
       <h3>Cotizaciones</h3>
       {!form && <ErrorNote message={act.error} />}
       {(quotes.data ?? []).length === 0 ? <p className="muted">No hay cotizaciones.</p> : (
         <ul className="list">
           {(quotes.data ?? []).map((x) => (
-            <li key={x.id}>
-              <span>
+            <li key={x.id} className={`doc-item q-${x.status}`}>
+              <span className="doc-main">
                 <strong>{x.title}</strong> <span className="muted">{x.company_name}{x.valid_until ? ` · válida hasta ${x.valid_until}` : ''}</span>
                 {x.description ? <div>{x.description}</div> : null}
                 {x.decision_note ? <div className="muted">Nota: {x.decision_note}</div> : null}
                 <Attachments tenantId={tenantId} type="quote" entityId={x.id} canAdd={canManage || (canSubmit && x.company_id === companyId && x.status === 'submitted')} />
               </span>
-              <span>
-                {money(x.amount, x.currency)} <span className="badge">{QUOTE_STATUS_LABEL[x.status]}</span>
+              <span className="doc-side">
+                <b className="amount">{money(x.amount, x.currency)}</b> <span className="badge">{QUOTE_STATUS_LABEL[x.status]}</span>
                 {x.status === 'submitted' && canManage && <Decision busy={act.busy} onDecide={(d, n) => void act.run(() => decideQuote(x.id, d, n))} />}
                 {x.status === 'submitted' && canSubmit && x.company_id === companyId && (
                   <button className="btn" disabled={act.busy} onClick={() => void act.run(() => withdrawQuote(x.id))}>Retirar</button>
@@ -127,16 +134,16 @@ export function BillingDocsPanel({ tenantId, canManage, canSubmit, companyId }: 
       {(invoices.data ?? []).length === 0 ? <p className="muted">No hay facturas.</p> : (
         <ul className="list">
           {(invoices.data ?? []).map((x) => (
-            <li key={x.id}>
-              <span>
+            <li key={x.id} className={`doc-item i-${x.status}${isOverdue(x) ? ' i-overdue' : ''}`}>
+              <span className="doc-main">
                 <strong>{x.number}</strong>{' '}
                 <span className="muted">{x.company_name} · emitida {x.issued_on}{x.due_on ? ` · vence ${x.due_on}` : ''}{x.po_number ? ` · orden ${x.po_number}` : ''}{x.quote_title ? ` · ${x.quote_title}` : ''}</span>
                 {x.notes ? <div>{x.notes}</div> : null}
                 {x.decision_note ? <div className="muted">Nota: {x.decision_note}</div> : null}
                 <Attachments tenantId={tenantId} type="invoice" entityId={x.id} canAdd={canManage || (canSubmit && x.company_id === companyId && x.status === 'submitted')} />
               </span>
-              <span>
-                {money(x.amount, x.currency)} <span className="badge">{INVOICE_STATUS_LABEL[x.status]}</span>
+              <span className="doc-side">
+                <b className="amount">{money(x.amount, x.currency)}</b> <span className="badge">{INVOICE_STATUS_LABEL[x.status]}</span>
                 {isOverdue(x) && <span className="badge warn">Vencida</span>}
                 {x.status === 'submitted' && canManage && <Decision busy={act.busy} onDecide={(d, n) => void act.run(() => decideInvoice(x.id, d, n))} />}
                 {x.status === 'approved' && canManage && <button className="btn" disabled={act.busy} onClick={() => void act.run(() => markInvoicePaid(x.id))}>Marcar pagada</button>}
