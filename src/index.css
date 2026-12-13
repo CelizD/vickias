@@ -220,7 +220,7 @@ tbody th[scope='row'] { font-weight: 600; background: #fcfcfe; white-space: nowr
 
 /* Encabezado de sección y estados vacíos */
 .side-main > section > h2:first-child, .side-main > section > .row:first-child h2 { margin-top: 0.2rem; }
-.side-main > section > p.muted:only-of-type:not(.lead) { padding: 1.25rem; text-align: center; background: var(--surface); border: 1px dashed #cfd6e8; border-radius: var(--radius); }
+.side-main > section > p.muted:only-of-type:not(.lead):not(.thread-meta) { padding: 1.25rem; text-align: center; background: var(--surface); border: 1px dashed #cfd6e8; border-radius: var(--radius); }
 .badge { vertical-align: middle; }
 fieldset { padding: 0.8rem 1rem; background: #fbfcff; }
 legend { font-weight: 650; padding: 0 0.4rem; }
@@ -599,3 +599,14 @@ button.chip[aria-pressed='true'] { outline: 2px solid var(--brand); }
 .schedule-grid td { min-width: 5.8rem; }
 table.schedule-grid { min-width: 0; }
 .schedule-grid thead th:first-child { position: sticky; left: 0; z-index: 2; }
+
+/* ================= Mensajes (conversación) ================= */
+.thread-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0; }
+.day-sep { display: flex; align-items: center; gap: 0.75rem; color: #7a8599; font-size: 0.75rem; font-weight: 600; margin: 0.4rem 0; }
+.day-sep span::first-letter { text-transform: uppercase; }
+.day-sep::before, .day-sep::after { content: ''; flex: 1; height: 1px; background: #d6dded; }
+.composer .hint { margin: 0; font-size: 0.78rem; justify-self: start; }
+.composer { gap: 0.4rem; }
+.composer .btn { justify-self: end; margin-top: -1.9rem; }
+@media (max-width: 767px) { .composer .btn { margin-top: 0; } }
+:root[data-theme='dark'] .day-sep::before, :root[data-theme='dark'] .day-sep::after { background: #2a3d56; }

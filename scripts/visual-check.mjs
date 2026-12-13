@@ -244,6 +244,12 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: join(OUT, `${vp.name}-portal-${slug}.png`), fullPage: true })
       report(`${vp.name} portal/${label}`, await page.evaluate(overflowProbe))
     }
+    await page.click('nav.tabs > button:text-is("Mensajes")')
+    await page.waitForTimeout(250)
+    await page.click('button:has-text("Acceso a planta para el martes")')
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: join(OUT, `${vp.name}-portal-mensajes-detalle.png`), fullPage: true })
+    report(`${vp.name} portal mensajes-detalle`, await page.evaluate(overflowProbe))
     await ctx.close()
   }
 }

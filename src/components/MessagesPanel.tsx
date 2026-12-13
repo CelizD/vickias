@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ErrorNote } from './Shell'
 import { createThread, listMessages, listThreads, markThreadRead, postMessage, setThreadClosed, threadUnreadCounts } from '../lib/api'
 import { useAuth } from '../lib/auth'
@@ -207,27 +207,44 @@ function ThreadView(props: {
           </button>
         )}
       </div>
-      <p className="muted">
+      <p className="muted thread-meta">
         {props.companyName} · {props.thread.audience === 'all' ? 'visible para todo el equipo externo' : 'visible solo para responsables'}
+        {props.thread.closed_at && <span className="badge">Cerrada</span>}
       </p>
       <ErrorNote message={msgs.error} />
       <div className="chat">
-        {(msgs.data ?? []).map((m) => (
-          <div key={m.id} className={`bubble ${m.sender_id === me ? 'mine' : ''} side-${m.sender_side}`}>
-            <div className="who">
-              {m.sender_name} · {m.sender_side === 'staff' ? 'Empresa' : 'Externo'} ·{' '}
-              {new Date(m.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}
-            </div>
-            {m.body}
-          </div>
-        ))}
+        {(msgs.data ?? []).map((m, i, all) => {
+          const day = new Date(m.created_at).toLocaleDateString('es-MX', { dateStyle: 'long' })
+          const prev = i > 0 ? new Date(all[i - 1].created_at).toLocaleDateString('es-MX', { dateStyle: 'long' }) : null
+          return (
+            <Fragment key={m.id}>
+              {day !== prev && <div className="day-sep" role="separator"><span>{day}</span></div>}
+              <div className={`bubble ${m.sender_id === me ? 'mine' : ''} side-${m.sender_side}`}>
+                <div className="who">
+                  {m.sender_name} · {m.sender_side === 'staff' ? 'Empresa' : 'Externo'} ·{' '}
+                  {new Date(m.created_at).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })}
+                </div>
+                {m.body}
+              </div>
+            </Fragment>
+          )
+        })}
         <div ref={endRef} />
       </div>
       {props.thread.closed_at ? (
         <p className="muted">Esta conversación está cerrada.</p>
       ) : props.canWrite ? (
         <form className="form composer" onSubmit={send}>
-          <textarea value={text} onChange={(e) => setText(e.target.value)} required maxLength={4000} rows={3} placeholder="Escribe tu respuesta…" />
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim() && !busy) e.currentTarget.form?.requestSubmit() }}
+            required
+            maxLength={4000}
+            rows={3}
+            placeholder="Escribe tu respuesta…"
+          />
+          <p className="muted hint">Ctrl + Enter para enviar · {text.length}/4000</p>
           <ErrorNote message={error} />
           <button className="btn" disabled={busy || text.trim().length === 0}>
             Enviar
