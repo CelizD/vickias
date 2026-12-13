@@ -39,16 +39,18 @@ export function ReportsPanel({ tenantId, tenantName }: { tenantId: string; tenan
   return (
     <section>
       <h2>Reportes</h2>
-      <p className="muted">Descarga la información en CSV (para Excel o Google Sheets) o en PDF (para imprimir o enviar). El rango de fechas aplica a los reportes que tienen fecha.</p>
-      <label>Desde <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>{' '}
-      <label>Hasta <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      <p className="muted lead">Descarga la información en CSV (para Excel o Google Sheets) o en PDF (para imprimir o enviar). El rango de fechas aplica a los reportes que tienen fecha.</p>
+      <div className="card range">
+        <label>Desde <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>Hasta <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+      </div>
       <ErrorNote message={error} />
       {info && <p role="status">{info}</p>}
       <ul className="list">
         {REPORTS.map((r) => (
-          <li key={r.key}>
+          <li key={r.key} className="report-item">
             <span><strong>{r.label}</strong><div className="muted">{r.description}</div></span>
-            <span>
+            <span className="actions">
               <button className="btn" disabled={busy !== null} onClick={() => void run(r.key, 'csv')}>
                 {busy === `${r.key}:csv` ? 'Generando…' : 'Descargar CSV'}
               </button>{' '}

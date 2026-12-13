@@ -220,7 +220,7 @@ tbody th[scope='row'] { font-weight: 600; background: #fcfcfe; white-space: nowr
 
 /* Encabezado de sección y estados vacíos */
 .side-main > section > h2:first-child, .side-main > section > .row:first-child h2 { margin-top: 0.2rem; }
-.side-main > section > p.muted:only-of-type { padding: 1.25rem; text-align: center; background: var(--surface); border: 1px dashed #cfd6e8; border-radius: var(--radius); }
+.side-main > section > p.muted:only-of-type:not(.lead) { padding: 1.25rem; text-align: center; background: var(--surface); border: 1px dashed #cfd6e8; border-radius: var(--radius); }
 .badge { vertical-align: middle; }
 fieldset { padding: 0.8rem 1rem; background: #fbfcff; }
 legend { font-weight: 650; padding: 0 0.4rem; }
@@ -474,7 +474,6 @@ body { background: #f3f6fa; font-feature-settings: 'cv11', 'ss01'; -webkit-font-
 :root[data-theme='dark'] .auth-page { background: linear-gradient(135deg, #0c1624, #122238 50%, #0e2236); }
 :root[data-theme='dark'] .auth-card, :root[data-theme='high-contrast'] .auth-card { background: var(--surface); border-color: var(--line); }
 :root[data-theme='dark'] .auth-card h1 { color: var(--ink); }
-:root[data-theme='dark'] .brand-logo, :root[data-theme='high-contrast'] .brand-logo { background: #fff; border-radius: 10px; padding: 3px 8px; }
 :root[data-theme='dark'] .sb-nav .tabs.main button:hover, :root[data-theme='dark'] .tabs button:hover { background: rgba(255, 255, 255, 0.06); }
 :root[data-theme='dark'] .legal-links a, :root[data-theme='dark'] .muted { color: var(--muted); }
 :root[data-theme='dark'] h1, :root[data-theme='dark'] h2 { color: var(--ink); }
@@ -487,8 +486,6 @@ body { background: #f3f6fa; font-feature-settings: 'cv11', 'ss01'; -webkit-font-
 .sb-foot { grid-template-columns: 1fr 1fr; gap: 0.3rem; }
 .sb-foot > .theme-switch, .sb-foot > .user-email, .sb-foot > .btn:nth-last-child(2) { grid-column: 1 / -1; }
 .sb-foot .theme-switch { grid-template-columns: auto 1fr; align-items: center; gap: 0.5rem; }
-.brand-logo { mix-blend-mode: multiply; }
-:root[data-theme='dark'] .brand-logo, :root[data-theme='high-contrast'] .brand-logo { mix-blend-mode: normal; }
 .sb-nav .tabs.main button { padding: 0.3rem 0.75rem; }
 .tab-group { padding-top: 0.5rem; }
 .sb-foot .btn.ghost { padding: 0.28rem 0.6rem; }
@@ -513,3 +510,26 @@ body { background: #f3f6fa; font-feature-settings: 'cv11', 'ss01'; -webkit-font-
 @media (max-width: 767px) { .doc-side { justify-content: flex-start; flex-basis: auto; } .doc-side .amount { text-align: left; } .decision { justify-content: flex-start; } }
 :root[data-theme='dark'] .stat { background: var(--surface); }
 :root[data-theme='high-contrast'] .stat { background: #000; border-color: #fff; }
+
+/* Logotipo transparente: versión clara o para fondo oscuro según el tema */
+.brand-logo.logo-dark { display: none; }
+:root[data-theme='dark'] .brand-logo.logo-light, :root[data-theme='high-contrast'] .brand-logo.logo-light { display: none; }
+:root[data-theme='dark'] .brand-logo.logo-dark, :root[data-theme='high-contrast'] .brand-logo.logo-dark { display: block; }
+
+/* ================= Reportes y evaluaciones ================= */
+.range { max-width: 32rem; margin: 0.75rem 0 1rem; }
+.report-item { border-left: 4px solid var(--brand); align-items: center; }
+.report-item > span:first-child { display: grid; gap: 0.15rem; flex: 1 1 18rem; }
+.report-item .actions { justify-content: flex-end; }
+.rating-item { align-items: center; }
+.rating-score { display: grid; gap: 0.2rem; justify-items: end; text-align: right; min-width: 14rem; }
+.rating-score .stars { color: var(--accent); letter-spacing: 0.1em; font-size: 1.05rem; }
+.rating-score .overall { font-size: 1.4rem; font-variant-numeric: tabular-nums; color: var(--brand-dark); }
+.rating-score .criteria { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem; width: 100%; }
+.rating-score .criteria .meter { margin: 0; max-width: none; }
+.rating-score .muted { font-size: 0.8rem; }
+.history-item > span:last-child { font-size: 0.85rem; }
+@media (max-width: 767px) { .rating-score { justify-items: start; text-align: left; min-width: 0; } .report-item .actions { justify-content: flex-start; } }
+.range.card:has(> label) { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 30rem; }
+p.lead { margin: 0.25rem 0 0; }
+@media (max-width: 519px) { .range.card:has(> label) { grid-template-columns: minmax(0, 1fr); } }

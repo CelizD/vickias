@@ -78,13 +78,16 @@ export function RatingsPanel({ tenantId, canManage }: { tenantId: string; canMan
       ) : (
         <ul className="list">
           {(summary.data ?? []).map((r) => (
-            <li key={r.company_id}>
+            <li key={r.company_id} className="rating-item">
               <span>
                 <strong>{r.company_name}</strong> <span className="muted">{r.ratings} evaluación(es)</span>
               </span>
-              <span title={`Calidad ${r.quality} · Puntualidad ${r.punctuality} · Seguridad ${r.safety}`}>
-                <span aria-hidden="true">{stars(r.overall)}</span> <strong>{r.overall.toFixed(2)}</strong>{' '}
+              <span className="rating-score" title={`Calidad ${r.quality} · Puntualidad ${r.punctuality} · Seguridad ${r.safety}`}>
+                <span aria-hidden="true" className="stars">{stars(r.overall)}</span> <strong className="overall">{r.overall.toFixed(2)}</strong>{' '}
                 <span className="muted">Calidad {r.quality.toFixed(1)} · Puntualidad {r.punctuality.toFixed(1)} · Seguridad {r.safety.toFixed(1)}</span>
+                <span className="criteria" aria-hidden="true">
+                  {[r.quality, r.punctuality, r.safety].map((n, i) => <span key={i} className="meter"><span style={{ width: `${Math.round((n / 5) * 100)}%` }} /></span>)}
+                </span>
               </span>
             </li>
           ))}
@@ -96,7 +99,7 @@ export function RatingsPanel({ tenantId, canManage }: { tenantId: string; canMan
       ) : (
         <ul className="list">
           {(history.data ?? []).map((r) => (
-            <li key={r.id}>
+            <li key={r.id} className="history-item">
               <span>
                 <strong>{r.title}</strong> <span className="muted">{r.company_name} · {new Date(r.created_at).toLocaleDateString()}</span>
                 {r.comment ? <div>{r.comment}</div> : null}

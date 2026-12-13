@@ -84,6 +84,7 @@ const fixtures = {
   ],
   invitations: [{ id: 'v1', kind: 'external', role: 'ext_technician', external_company_id: 'c1', email: 'nuevo.tecnico@norte.example', expires_at: iso(6), accepted_at: null, revoked_at: null }],
   incident_detail: { id: 'n2', title: 'Derrame de aceite en almacén', kind: 'near_miss', severity: 'critical', status: 'investigating', location: 'Almacén', occurred_at: iso(-3), description: 'Se derramaron unos 20 litros de aceite hidráulico cerca de la zona de carga.', reporter: 'Luis Gómez', company_name: 'Acme', work_title: 'Mantenimiento de compresor 3', updates: [{ body: 'Se contuvo el derrame y se avisó a seguridad.', author: 'Luis Gómez', created_at: iso(-3) }, { body: 'Se inicia investigación de causa.', author: 'Demo', created_at: iso(-2) }] },
+  list_work_ratings: [{ id: 'r1', request_id: 'w1', title: 'Mantenimiento de compresor 3', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', quality: 5, punctuality: 4, safety: 5, comment: 'Trabajo limpio y a tiempo.', created_at: iso(-3) }],
   my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
   tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],
