@@ -57,3 +57,10 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Privacidad: el personal de la empresa cliente ve solo "no disponible" y fechas; el motivo y la nota (p. ej. incapacidad) los ven solo la persona y su responsable.
 - [x] Pestaña "Turnos" con agenda semanal para el personal, el responsable, el técnico y el lector. Incluido en la exportación de datos personales y en la retención (turnos 2 años, periodos 1 año).
 - Pendiente: avisar al asignar un trabajo a alguien no disponible, turnos recurrentes, intercambio de turnos.
+
+## Fase 16: Auditoría integral y preparación para producción (sin módulos nuevos)
+
+- [x] F16.01 Dependencias: `npm audit` de 17 vulnerabilidades (3 críticas) a 0; se retiró `@vercel/node` (solo tipos) y se actualizaron vite, vitest y jsdom.
+- [x] F16.02 Recuperación de contraseña: "¿Olvidaste tu contraseña?", pantalla para elegir la nueva (con 2FA primero si aplica), cierre de las demás sesiones. Respuesta genérica (no revela si el correo existe). Requiere configurar Redirect URLs en Supabase.
+- [x] F16.03 (estático) Prueba de auditoría de RLS: toda tabla con RLS forzado, `anon` sin permisos, funciones SECURITY DEFINER con `search_path` fijo, listas de permisos fijadas con snapshot, buckets privados con tipos permitidos.
+- [ ] F16.03 (dinámico) barrido entre empresas, F16.04 archivos, F16.05 APIs/webhooks/QSS, F16.06 errores e interfaz, F16.07 identidad comercial, F16.08 pruebas con servicios reales, F16.09 cierre.

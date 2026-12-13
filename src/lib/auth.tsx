@@ -1,3 +1,4 @@
+import { RECOVERY_HINT } from './recoveryHint'
 import { LEGAL_VERSION } from './legal'
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -10,6 +11,11 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<string | null>
   signUp: (email: string, password: string, fullName: string) => Promise<string | null>
   signOut: () => Promise<void>
+  /** Envía el enlace para restablecer la contraseña. La respuesta no revela si el correo existe. */
+  requestPasswordReset: (email: string) => Promise<string | null>
+  /** Llegó desde un enlace de recuperación y falta elegir la nueva contraseña. */
+  recovering: boolean
+  finishRecovery: () => void
 }
 
 const AuthContext = createContext<AuthState | null>(null)
@@ -17,6 +23,7 @@ const AuthContext = createContext<AuthState | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [loading, setLoading] = useState(Boolean(supabase))
+  const [recovering, setRecovering] = useState(RECOVERY_HINT)
 
   useEffect(() => {
     if (!supabase) return
@@ -24,7 +31,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session)
       setLoading(false)
     })
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
+    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      setSession(next)
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true)
+      if (event === 'SIGNED_OUT') setRecovering(false)
+    })
     return () => data.subscription.unsubscribe()
   }, [])
 
@@ -54,8 +65,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         cacheClear()
         await supabase?.auth.signOut()
       },
+      async requestPasswordReset(email) {
+        if (!supabase) return 'Supabase no está configurado.'
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin })
+        // Solo se informa un fallo de red o de límite de envíos; nunca si el correo existe o no.
+        if (error && /rate|limit|fetch|network/i.test(error.message)) return 'No se pudo enviar el correo ahora. Espera un minuto e inténtalo de nuevo.'
+        return null
+      },
+      recovering: recovering && Boolean(session),
+      finishRecovery() {
+        setRecovering(false)
+        if (typeof window !== 'undefined' && /type=recovery/.test(window.location.hash)) window.history.replaceState(null, '', window.location.pathname)
+      },
     }),
-    [session, loading],
+    [session, loading, recovering],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

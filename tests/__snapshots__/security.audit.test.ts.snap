@@ -1,0 +1,98 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`auditoría estática del esquema > anon solo puede ejecutar las funciones previstas (acceso público) 1`] = `
+[
+  "enforce_mfa",
+  "handle_new_user",
+  "has_tenant_role",
+  "invitation_preview",
+  "is_tenant_member",
+  "protect_last_admin",
+  "touch_updated_at",
+]
+`;
+
+exports[`auditoría estática del esquema > las tablas legibles directamente por authenticated son las previstas 1`] = `
+[
+  "account_deletion_requests",
+  "announcement_acks",
+  "announcement_targets",
+  "announcements",
+  "audit_logs",
+  "document_alerts",
+  "document_types",
+  "external_companies",
+  "external_documents",
+  "external_members",
+  "messages",
+  "notification_preferences",
+  "notifications",
+  "qss_orders",
+  "safety_completions",
+  "safety_courses",
+  "tenant_members",
+  "tenants",
+  "thread_reads",
+  "threads",
+  "work_events",
+  "work_evidence",
+  "work_permits",
+  "work_reports",
+  "work_requests",
+]
+`;
+
+exports[`auditoría estática del esquema > las tablas no tienen privilegios de escritura directos para authenticated salvo los previstos 1`] = `
+[
+  {
+    "privilege_type": "INSERT",
+    "table_name": "audit_logs",
+  },
+  {
+    "privilege_type": "INSERT",
+    "table_name": "document_types",
+  },
+  {
+    "privilege_type": "DELETE",
+    "table_name": "external_companies",
+  },
+  {
+    "privilege_type": "INSERT",
+    "table_name": "external_companies",
+  },
+  {
+    "privilege_type": "DELETE",
+    "table_name": "external_members",
+  },
+  {
+    "privilege_type": "INSERT",
+    "table_name": "notification_preferences",
+  },
+  {
+    "privilege_type": "UPDATE",
+    "table_name": "notification_preferences",
+  },
+  {
+    "privilege_type": "DELETE",
+    "table_name": "tenant_members",
+  },
+  {
+    "privilege_type": "INSERT",
+    "table_name": "tenant_members",
+  },
+  {
+    "privilege_type": "UPDATE",
+    "table_name": "tenant_members",
+  },
+]
+`;
+
+exports[`auditoría estática del esquema > toda función ejecutable por authenticated y SECURITY DEFINER rechaza o ignora la llamada sin sesión (no hay nada que anon pueda ejecutar fuera de lo previsto) 1`] = `
+[
+  "enforce_mfa",
+  "handle_new_user",
+  "has_tenant_role",
+  "invitation_preview",
+  "is_tenant_member",
+]
+`;

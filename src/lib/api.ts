@@ -1,6 +1,7 @@
 import { cacheGet, cacheSet } from './cache'
 import { buildStoragePath, safeFileName, validateAttachment, validateFile } from './documents'
 import { isNetworkError } from './offlineQueue'
+import { PASSWORD_MIN, checkNewPassword } from './password'
 import { checkAvailability, checkShift, type AvailabilityKind, type ScheduleEntry } from './schedule'
 import { supabase } from './supabase'
 import type {
@@ -999,16 +1000,7 @@ export async function avatarUrl(path: string): Promise<string | null> {
 
 // ---------- Seguridad de la cuenta ----------
 
-export const PASSWORD_MIN = 10
-const PASSWORD_MAX = 72 // límite de bcrypt: más allá se ignora en silencio
-
-export function checkNewPassword(password: string, confirm: string): string | null {
-  if (password.length < PASSWORD_MIN) return `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres.`
-  if (new TextEncoder().encode(password).length > PASSWORD_MAX) return `La contraseña admite hasta ${PASSWORD_MAX} caracteres.`
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) return 'Usa letras y números.'
-  if (password !== confirm) return 'Las contraseñas no coinciden.'
-  return null
-}
+export { PASSWORD_MIN, checkNewPassword }
 
 export async function changePassword(password: string, confirm: string): Promise<void> {
   const problem = checkNewPassword(password, confirm)
@@ -1020,6 +1012,12 @@ export async function changePassword(password: string, confirm: string): Promise
     if (/reauth|recent|session/i.test(error.message)) throw new Error('Por seguridad, cierra sesión, vuelve a entrar y reintenta.')
     throw new Error('No se pudo cambiar la contraseña. Intenta de nuevo.')
   }
+}
+
+/** Cierra las demás sesiones de la cuenta y conserva esta (después de restablecer la contraseña). */
+export async function signOutOthers(): Promise<void> {
+  const { error } = await db().auth.signOut({ scope: 'others' })
+  if (error) throw new Error('No se pudieron cerrar las otras sesiones.')
 }
 
 /** Invalida la sesión en todos los dispositivos (también esta). */

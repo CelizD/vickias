@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { ErrorNote } from './Shell'
 import { useAuth } from '../lib/auth'
+import { checkNewPassword } from '../lib/password'
 
 /** Formulario de acceso y registro. Con `fixedEmail` (invitaciones) el correo no se puede cambiar. */
 export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: string; defaultMode?: 'login' | 'register' }) {
-  const { signIn, signUp } = useAuth()
-  const [mode, setMode] = useState<'login' | 'register'>(defaultMode)
+  const { signIn, signUp, requestPasswordReset } = useAuth()
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>(defaultMode)
+  const [sent, setSent] = useState(false)
   const [email, setEmail] = useState(fixedEmail ?? '')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
@@ -16,8 +18,17 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     setError(null)
-    if (mode === 'register' && password.length < 10) {
-      setError('La contraseña debe tener al menos 10 caracteres.')
+    if (mode === 'reset') {
+      setBusy(true)
+      const problem = await requestPasswordReset(email)
+      setBusy(false)
+      if (problem) setError(problem)
+      else setSent(true)
+      return
+    }
+    const weak = mode === 'register' ? checkNewPassword(password, password) : null
+    if (weak) {
+      setError(weak)
       return
     }
     if (mode === 'register' && !accepted) {
@@ -32,7 +43,8 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
 
   return (
     <form className="card form" onSubmit={onSubmit}>
-      <h2>{mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'}</h2>
+      <h2>{mode === 'login' ? 'Iniciar sesión' : mode === 'register' ? 'Crear cuenta' : 'Recuperar contraseña'}</h2>
+      {mode === 'reset' && sent && <p role="status">Si ese correo tiene una cuenta, te enviamos un enlace para elegir una contraseña nueva. Revisa también la carpeta de correo no deseado.</p>}
       {mode === 'register' && (
         <label>
           Nombre completo
@@ -50,7 +62,7 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
           autoComplete="email"
         />
       </label>
-      <label>
+      {mode !== 'reset' && <label>
         Contraseña
         <input
           type="password"
@@ -60,7 +72,7 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
           minLength={mode === 'register' ? 10 : undefined}
           autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
         />
-      </label>
+      </label>}
       {mode === 'register' && (
         <label className="inline">
           <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />{' '}
@@ -69,17 +81,23 @@ export function AuthForm({ fixedEmail, defaultMode = 'login' }: { fixedEmail?: s
       )}
       <ErrorNote message={error} />
       <button className="btn" disabled={busy}>
-        {busy ? 'Un momento…' : mode === 'login' ? 'Entrar' : 'Crear cuenta'}
+        {busy ? 'Un momento…' : mode === 'login' ? 'Entrar' : mode === 'register' ? 'Crear cuenta' : 'Enviar enlace'}
       </button>
+      {mode === 'login' && (
+        <button type="button" className="btn link" onClick={() => { setMode('reset'); setError(null); setSent(false) }}>
+          ¿Olvidaste tu contraseña?
+        </button>
+      )}
       <button
         type="button"
         className="btn link"
         onClick={() => {
-          setMode(mode === 'login' ? 'register' : 'login')
+          setMode(mode === 'register' ? 'login' : mode === 'reset' ? 'login' : 'register')
           setError(null)
+          setSent(false)
         }}
       >
-        {mode === 'login' ? '¿No tienes cuenta? Regístrate' : '¿Ya tienes cuenta? Inicia sesión'}
+        {mode === 'login' ? '¿No tienes cuenta? Regístrate' : mode === 'register' ? '¿Ya tienes cuenta? Inicia sesión' : 'Volver a iniciar sesión'}
       </button>
     </form>
   )

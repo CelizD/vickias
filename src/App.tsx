@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { ErrorNote } from './components/Shell'
 import { MFA_REQUIRED_EVENT, getMfaState, loadContext } from './lib/api'
 import { MfaGate } from './components/MfaPanel'
+import { RecoveryPage } from './components/RecoveryPage'
 import { AuthProvider, useAuth } from './lib/auth'
 import { isSupabaseConfigured } from './lib/supabase'
 import { useAsync } from './lib/useAsync'
@@ -17,7 +18,7 @@ import { StatusPage } from './pages/StatusPage'
 
 /** Decide a dónde va cada persona según sus membresías. */
 function Home() {
-  const { session, loading } = useAuth()
+  const { session, loading, recovering } = useAuth()
   const userId = session?.user.id
   // El servidor decide si hace falta el código de 2FA; si no se puede consultar (migración pendiente) se sigue sin pantalla.
   const mfa = useAsync(() => (userId ? getMfaState().catch(() => null) : Promise.resolve(null)), [userId])
@@ -38,6 +39,8 @@ function Home() {
   if (!session) return <LoginPage />
   if (mfa.loading && !mfa.data) return <main className="center">Cargando…</main>
   if (mfa.data && !mfa.data.ok) return <MfaGate state={mfa.data} onDone={() => { mfa.reload(); ctx.reload() }} />
+  // Viene del enlace de recuperación: primero elige la nueva contraseña (después del código de 2FA si lo tiene).
+  if (recovering) return <RecoveryPage />
   if (ctx.loading && !ctx.data) return <main className="center">Cargando…</main>
   if (ctx.error) {
     return (
