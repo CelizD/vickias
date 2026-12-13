@@ -7,6 +7,10 @@ import type {
   OperatorTenant,
   PlanInfo,
   Announcement,
+  Assignee,
+  WorkDetailData,
+  WorkPriority,
+  WorkRequest,
   AppNotification,
   ChatMessage,
   CompanyKind,
@@ -511,5 +515,125 @@ export async function operatorUpdateSubscription(input: { tenantId: string; plan
 
 export async function operatorUpdatePlan(code: string, maxExternals: number | null, priceId: string | null): Promise<void> {
   const { error } = await db().rpc('operator_update_plan', { p_code: code, p_max_externals: maxExternals, p_price_id: priceId })
+  fail(error)
+}
+
+// ---------- Trabajo en campo ----------
+
+const EVIDENCE_BUCKET = 'evidence'
+
+export async function listWorkRequests(tenantId: string): Promise<WorkRequest[]> {
+  const { data, error } = await db()
+    .from('work_requests')
+    .select('id, external_company_id, title, description, location, priority, due_on, checklist, requires_evidence, external_ref, status, assigned_member_id, check_in_at, check_out_at, created_at, external_companies(name)')
+    .eq('tenant_id', tenantId)
+    .order('created_at', { ascending: false })
+  fail(error)
+  const rows = data as unknown as Array<Omit<WorkRequest, 'company_name' | 'assignee_name'> & { external_companies: { name: string } | null }>
+  const memberIds = [...new Set(rows.map((r) => r.assigned_member_id).filter((x): x is string => !!x))]
+  const names = new Map<string, string>()
+  if (memberIds.length) {
+    const { data: ms, error: e2 } = await db().from('external_members').select('id, user_id').in('id', memberIds)
+    fail(e2)
+    const profiles = await profilesById((ms ?? []).map((m) => m.user_id as string))
+    for (const m of ms ?? []) names.set(m.id as string, profiles.get(m.user_id as string)?.full_name || profiles.get(m.user_id as string)?.email || '—')
+  }
+  return rows.map((r) => ({ ...r, company_name: r.external_companies?.name ?? '', assignee_name: r.assigned_member_id ? (names.get(r.assigned_member_id) ?? null) : null }))
+}
+
+export async function workDetail(id: string): Promise<WorkDetailData> {
+  const [ev, evi, rep] = await Promise.all([
+    db().from('work_events').select('id, kind, lat, lng, note, created_at').eq('request_id', id).order('created_at'),
+    db().from('work_evidence').select('id, file_path, file_name, mime_type, caption').eq('request_id', id).order('created_at'),
+    db().from('work_reports').select('id, attempt, summary, checklist, signer_name, signature_png, submitted_at, decision, review_note').eq('request_id', id).order('attempt'),
+  ])
+  fail(ev.error)
+  fail(evi.error)
+  fail(rep.error)
+  return { events: ev.data as WorkDetailData['events'], evidence: evi.data as WorkDetailData['evidence'], reports: rep.data as WorkDetailData['reports'] }
+}
+
+export async function createWorkRequest(input: {
+  companyId: string; title: string; description: string; location: string; priority: WorkPriority; dueOn: string | null; checklist: string[]; ref: string
+}): Promise<string> {
+  const { data, error } = await db().rpc('create_work_request', {
+    p_company: input.companyId, p_title: input.title, p_description: input.description, p_location: input.location,
+    p_priority: input.priority, p_due_on: input.dueOn, p_checklist: input.checklist, p_ref: input.ref,
+  })
+  fail(error)
+  return data as string
+}
+
+export async function workAssignees(companyId: string): Promise<Assignee[]> {
+  const { data, error } = await db().rpc('work_assignees', { p_company: companyId })
+  fail(error)
+  return data as Assignee[]
+}
+
+export async function assignWork(id: string, memberId: string): Promise<void> {
+  const { error } = await db().rpc('assign_work_request', { p_request: id, p_member: memberId })
+  fail(error)
+}
+
+export type GeoPoint = { lat: number; lng: number } | null
+
+/** Ubicación opcional: si la persona no da permiso, el registro se hace igual, sin coordenadas. */
+export function currentPosition(timeoutMs = 8000): Promise<GeoPoint> {
+  return new Promise((resolve) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(null)
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve(null),
+      { timeout: timeoutMs, maximumAge: 60000 },
+    )
+  })
+}
+
+export async function workCheckIn(id: string, pos: GeoPoint): Promise<void> {
+  const { error } = await db().rpc('work_check_in', { p_request: id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null })
+  fail(error)
+}
+
+export async function workCheckOut(id: string, pos: GeoPoint): Promise<void> {
+  const { error } = await db().rpc('work_check_out', { p_request: id, p_lat: pos?.lat ?? null, p_lng: pos?.lng ?? null })
+  fail(error)
+}
+
+export async function uploadEvidence(input: { tenantId: string; companyId: string; requestId: string; file: File; caption: string }): Promise<void> {
+  const check = await validateFile(input.file)
+  if (!check.ok) throw new Error(check.error)
+  const path = buildStoragePath(input.tenantId, input.companyId, input.file.name, crypto.randomUUID())
+  const up = await db().storage.from(EVIDENCE_BUCKET).upload(path, input.file, { contentType: check.mime, upsert: false })
+  if (up.error) throw new Error('No se pudo subir el archivo. Intenta de nuevo.')
+  const { error } = await db().rpc('work_add_evidence', {
+    p_request: input.requestId, p_path: path, p_name: input.file.name, p_mime: check.mime, p_size: input.file.size, p_caption: input.caption,
+  })
+  if (error) {
+    await db().storage.from(EVIDENCE_BUCKET).remove([path])
+    throw new Error(error.message)
+  }
+}
+
+export async function evidenceUrl(path: string): Promise<string> {
+  const { data, error } = await db().storage.from(EVIDENCE_BUCKET).createSignedUrl(path, 60)
+  if (error || !data) throw new Error('No se pudo abrir el archivo.')
+  return data.signedUrl
+}
+
+export async function submitWorkReport(input: { requestId: string; summary: string; checklist: boolean[]; signer: string; signature: string }): Promise<void> {
+  const { error } = await db().rpc('submit_work_report', {
+    p_request: input.requestId, p_summary: input.summary, p_checklist: input.checklist.map((done) => ({ done })),
+    p_signer: input.signer, p_signature: input.signature,
+  })
+  fail(error)
+}
+
+export async function reviewWork(id: string, decision: 'approved' | 'rejected', note: string): Promise<void> {
+  const { error } = await db().rpc('review_work_request', { p_request: id, p_decision: decision, p_note: note })
+  fail(error)
+}
+
+export async function cancelWork(id: string, note: string): Promise<void> {
+  const { error } = await db().rpc('cancel_work_request', { p_request: id, p_note: note })
   fail(error)
 }

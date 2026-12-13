@@ -78,3 +78,11 @@
   o `restricted` (solo lectura: se puede consultar todo, no crear ni enviar). Nunca se borran datos por impago.
 - **Operador:** `platform_operators` + funciones `operator_*` (cambios con motivo obligatorio y bitácora). Ser operador no concede acceso a datos de empresas.
 - **Alta de un operador:** `insert into platform_operators(user_id) values ('<uuid del usuario>');` desde el editor SQL de Supabase.
+
+## Trabajo en campo (Fase 5)
+- **Flujo:** `open` → `assigned` → `in_progress` (entrada; la salida queda en `check_out_at`) → `submitted` → `completed`, o `rework` si se piden correcciones (se reenvía un nuevo reporte; los intentos anteriores se conservan). `canceled` desde cualquier estado abierto.
+- **Todo por funciones:** las tablas `work_*` son de solo lectura para el cliente; cada acción valida rol, estado y pertenencia (solo la persona asignada ejecuta; solo admin/coordinador revisa y cancela).
+- **«Apto»:** `member_is_apt()` exige que la empresa externa y la persona tengan todos sus documentos obligatorios vigentes, tanto al asignar como al registrar la entrada.
+- **Visibilidad:** personal ve todo; responsable y lector externos, lo de su empresa; un técnico, solo lo asignado a él. Las evidencias y reportes siguen la visibilidad de la solicitud (bucket privado `evidence`, URL firmadas de 60 s).
+- **Cobro:** crear solicitudes se bloquea con la cuenta restringida; el trabajo ya iniciado se puede terminar.
+- **Límites:** la firma es una imagen PNG (≤150 KB) guardada con el reporte; la ubicación es opcional y solo se registra en entrada/salida.

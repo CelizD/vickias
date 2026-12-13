@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
 import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
+import { WorkPanel } from '../components/WorkPanel'
 import { PortalDocuments } from '../components/PortalDocuments'
 import { InviteBox } from '../components/InviteBox'
 import { ErrorNote, Shell } from '../components/Shell'
@@ -9,8 +10,8 @@ import { listExternalPeople, listInvitations, revokeInvitation, setExternalMembe
 import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'comunicados' | 'mensajes' | 'documentos' | 'equipo'
-const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos' }
+type Tab = 'comunicados' | 'trabajos' | 'mensajes' | 'documentos' | 'equipo'
+const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos', work: 'trabajos' }
 
 /** Portal de la persona externa: comunicados, mensajes, documentos y, si es responsable, su equipo. */
 export function PortalPage({ memberships }: { memberships: ExternalMembership[] }) {
@@ -21,6 +22,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
   const canWrite = m.role === 'ext_admin' || m.role === 'ext_technician'
   const tabs: Array<[Tab, string]> = [
     ['comunicados', 'Comunicados'],
+    ['trabajos', 'Trabajos'],
     ['mensajes', 'Mensajes'],
     ['documentos', 'Documentos'],
     ...(isLead ? ([['equipo', 'Mi equipo']] as Array<[Tab, string]>) : []),
@@ -57,6 +59,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {tab === 'comunicados' && (
         <AnnouncementsPanel key={`a-${m.id}`} tenantId={m.tenant.id} mode="external" canPublish={false} canAck={canWrite} companies={[m.company]} />
       )}
+      {tab === 'trabajos' && <WorkPanel key={`w-${m.id}`} tenantId={m.tenant.id} role={m.role} companies={[m.company]} myMemberId={m.id} />}
       {tab === 'mensajes' && (
         <MessagesPanel
           key={`m-${m.id}`}

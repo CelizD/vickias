@@ -3,12 +3,20 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('../src/components/SignaturePad', () => ({
+  SignaturePad: ({ onChange }: { onChange: (v: string | null) => void }) => <button type="button" onClick={() => onChange('data:image/png;base64,AAAA')}>Simular firma</button>,
+}))
 vi.mock('../src/lib/supabase', () => ({ supabase: null, isSupabaseConfigured: true }))
 vi.mock('../src/lib/auth', () => ({
   useAuth: () => ({ session: { user: { id: 'me', email: 'yo@example.com' } }, loading: false, signOut: vi.fn() }),
 }))
 
 const api = vi.hoisted(() => {
+  const workRow = (o: Record<string, unknown> = {}) => ({
+    id: 'w1', external_company_id: 'c1', company_name: 'Acme', title: 'Cambiar sello', description: 'Bomba 3', location: 'Planta 2', priority: 'normal', due_on: null,
+    checklist: ['Apagar equipo'], requires_evidence: true, external_ref: null, status: 'open', assigned_member_id: null, assignee_name: null, check_in_at: null, check_out_at: null,
+    created_at: '2026-12-13T10:00:00Z', ...o,
+  })
   const overview = (o: Record<string, unknown> = {}) => ({
     plan_code: 'trial', plan_name: 'Prueba', status: 'trialing', access: 'full', trial_ends_at: new Date(Date.now() + 10 * 86400000).toISOString(),
     current_period_end: null, grace_ends_at: null, cancel_at_period_end: false, max_externals: 25, used_externals: 4, can_manage: true, has_billing: false, ...o,
@@ -47,6 +55,20 @@ const api = vi.hoisted(() => {
     setExternalMemberStatus: vi.fn(noop),
     createCompany: vi.fn(noop),
     setCompanyStatus: vi.fn(noop),
+    workRow,
+    listWorkRequests: vi.fn(() => Promise.resolve([api.workRow()])),
+    workDetail: vi.fn((): Promise<Record<string, any>> => Promise.resolve({ events: [{ id: 'e1', kind: 'created', lat: null, lng: null, note: '', created_at: '2026-12-13T10:00:00Z' }], evidence: [], reports: [] })),
+    workAssignees: vi.fn(() => Promise.resolve([{ member_id: 'm1', name: 'Luis Apto', role: 'ext_technician', apt: true }, { member_id: 'm2', name: 'Pepe Vencido', role: 'ext_technician', apt: false }])),
+    assignWork: vi.fn(noop),
+    createWorkRequest: vi.fn(() => Promise.resolve('w2')),
+    currentPosition: vi.fn(() => Promise.resolve(null)),
+    workCheckIn: vi.fn(noop),
+    workCheckOut: vi.fn(noop),
+    uploadEvidence: vi.fn(noop),
+    evidenceUrl: vi.fn(() => Promise.resolve('about:blank')),
+    submitWorkReport: vi.fn(noop),
+    reviewWork: vi.fn(noop),
+    cancelWork: vi.fn(noop),
     billingOverview: vi.fn(() => Promise.resolve(overview())),
     listPlans: vi.fn(() => Promise.resolve([{ code: 'trial', name: 'Prueba', max_externals: 25, purchasable: false }, { code: 'growth', name: 'Growth', max_externals: 100, purchasable: true }])),
     startCheckout: vi.fn(() => Promise.resolve('about:blank#checkout')),
@@ -67,6 +89,7 @@ const company = { id: 'c1', name: 'Acme' }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow()]))
   api.billingOverview.mockImplementation(() => Promise.resolve(overviewFor({})))
 })
 afterEach(cleanup)
@@ -114,6 +137,83 @@ describe('panel de la empresa', () => {
     fireEvent.click(within(dialog).getByText('Seguridad: Simulacro mañana'))
     await waitFor(() => expect(api.markNotificationsRead).toHaveBeenCalledWith(['n1']))
     expect(await screen.findByText('Simulacro mañana', { selector: 'strong' })).toBeTruthy() // pestaña Comunicados
+  })
+})
+
+describe('trabajos', () => {
+  it('el personal crea una solicitud y asigna solo a quien es Apto', async () => {
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'coordinator', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Nueva solicitud' }))
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Revisar tablero' } })
+    fireEvent.change(screen.getByLabelText(/Puntos a revisar/), { target: { value: 'Abrir\n\nCerrar' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Crear solicitud' }))
+    await waitFor(() => expect(api.createWorkRequest).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', title: 'Revisar tablero', checklist: ['Abrir', 'Cerrar'] })))
+
+    fireEvent.click(await screen.findByText('Cambiar sello'))
+    const select = await screen.findByLabelText('Persona')
+    expect((within(select).getByText('Pepe Vencido (no Apto)') as HTMLOptionElement).disabled).toBe(true)
+    fireEvent.change(select, { target: { value: 'm1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Asignar' }))
+    await waitFor(() => expect(api.assignWork).toHaveBeenCalledWith('w1', 'm1'))
+  })
+
+  it('un lector del personal ve los trabajos pero no puede crear ni cancelar', async () => {
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'viewer', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
+    fireEvent.click(await screen.findByText('Cambiar sello'))
+    expect(screen.queryByRole('button', { name: 'Cancelar solicitud' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Asignar' })).toBeNull()
+  })
+
+  it('el personal revisa un reporte enviado: aprobar o pedir correcciones (exige nota)', async () => {
+    api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow({ status: 'submitted', assigned_member_id: 'm1', assignee_name: 'Luis' })]))
+    api.workDetail.mockImplementation(() => Promise.resolve({ events: [], evidence: [], reports: [{ id: 'r1', attempt: 1, summary: 'Se cambió el sello', checklist: [{ text: 'Apagar equipo', done: true }], signer_name: 'Gerente', signature_png: 'data:image/png;base64,AAAA', submitted_at: '2026-12-13T12:00:00Z', decision: null, review_note: '' }] }))
+    render(<MemoryRouter><PanelPage memberships={[{ role: 'admin', tenant }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
+    fireEvent.click(await screen.findByText('Cambiar sello'))
+    expect(await screen.findByText('Se cambió el sello')).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Pedir correcciones' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Nota de revisión'), { target: { value: 'Falta foto' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Pedir correcciones' }))
+    await waitFor(() => expect(api.reviewWork).toHaveBeenCalledWith('w1', 'rejected', 'Falta foto'))
+  })
+
+  it('el técnico asignado registra entrada; solo ve acciones de lo suyo', async () => {
+    api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow({ status: 'assigned', assigned_member_id: 'm', assignee_name: 'Yo' })]))
+    render(<MemoryRouter><PortalPage memberships={[{ id: 'm', role: 'ext_technician', tenant, company }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
+    fireEvent.click(await screen.findByText('Cambiar sello'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Registrar entrada' }))
+    await waitFor(() => expect(api.workCheckIn).toHaveBeenCalledWith('w1', null))
+    expect(screen.queryByRole('button', { name: 'Asignar' })).toBeNull()
+  })
+
+  it('un trabajo de otra persona no muestra botones de ejecución (ni siquiera al responsable)', async () => {
+    api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow({ status: 'assigned', assigned_member_id: 'otro', assignee_name: 'Otro' })]))
+    render(<MemoryRouter><PortalPage memberships={[{ id: 'm', role: 'ext_admin', tenant, company }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
+    fireEvent.click(await screen.findByText('Cambiar sello'))
+    await screen.findByText(/Asignado a/)
+    expect(screen.queryByRole('button', { name: 'Registrar entrada' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Asignar' })).toBeTruthy() // el responsable sí puede reasignar
+  })
+
+  it('el reporte exige resumen, nombre y firma, y envía la lista marcada', async () => {
+    api.listWorkRequests.mockImplementation(() => Promise.resolve([api.workRow({ status: 'in_progress', assigned_member_id: 'm', check_in_at: '2026-12-13T10:00:00Z', check_out_at: '2026-12-13T11:00:00Z' })]))
+    render(<MemoryRouter><PortalPage memberships={[{ id: 'm', role: 'ext_technician', tenant, company }]} /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Trabajos' }))
+    fireEvent.click(await screen.findByText('Cambiar sello'))
+    const send = await screen.findByRole('button', { name: 'Enviar reporte' })
+    expect((send as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByLabelText('Apagar equipo'))
+    fireEvent.change(screen.getByLabelText('Qué se hizo'), { target: { value: 'Se cambió el sello y se probó' } })
+    fireEvent.change(screen.getByLabelText(/Nombre de quien recibe/), { target: { value: 'Luis Gerente' } })
+    expect((send as HTMLButtonElement).disabled).toBe(true) // falta la firma
+    fireEvent.click(screen.getByRole('button', { name: 'Simular firma' }))
+    expect((send as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(send)
+    await waitFor(() => expect(api.submitWorkReport).toHaveBeenCalledWith({ requestId: 'w1', summary: 'Se cambió el sello y se probó', checklist: [true], signer: 'Luis Gerente', signature: 'data:image/png;base64,AAAA' }))
   })
 })
 

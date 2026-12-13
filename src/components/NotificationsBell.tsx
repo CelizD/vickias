@@ -3,7 +3,7 @@ import { getEmailEnabled, listNotifications, markNotificationsRead, setEmailEnab
 import { useAuth } from '../lib/auth'
 import type { AppNotification } from '../lib/types'
 
-export type NavTarget = 'messages' | 'announcements' | 'documents'
+export type NavTarget = 'messages' | 'announcements' | 'documents' | 'work'
 
 /** Campana con avisos dentro de la app. Se actualiza cada minuto y al abrirse. */
 export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarget) => void }) {

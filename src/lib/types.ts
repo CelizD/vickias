@@ -162,10 +162,10 @@ export interface AckRow {
 }
 export interface AppNotification {
   id: string
-  kind: 'message' | 'announcement' | 'document_review' | 'document_alert'
+  kind: 'message' | 'announcement' | 'document_review' | 'document_alert' | 'work'
   title: string
   body: string
-  target: 'messages' | 'announcements' | 'documents'
+  target: 'messages' | 'announcements' | 'documents' | 'work'
   read_at: string | null
   created_at: string
 }
@@ -213,4 +213,54 @@ export interface OperatorPlan {
   max_externals: number
   purchasable: boolean
   stripe_price_id: string | null
+}
+
+export type WorkStatus = 'open' | 'assigned' | 'in_progress' | 'submitted' | 'rework' | 'completed' | 'canceled'
+export type WorkPriority = 'low' | 'normal' | 'high' | 'urgent'
+
+export const WORK_STATUS_LABEL: Record<WorkStatus, string> = {
+  open: 'Sin asignar',
+  assigned: 'Asignado',
+  in_progress: 'En curso',
+  submitted: 'Por revisar',
+  rework: 'Corregir',
+  completed: 'Completado',
+  canceled: 'Cancelado',
+}
+export const WORK_PRIORITY_LABEL: Record<WorkPriority, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' }
+
+export interface WorkRequest {
+  id: string
+  external_company_id: string
+  company_name: string
+  title: string
+  description: string
+  location: string
+  priority: WorkPriority
+  due_on: string | null
+  checklist: string[]
+  requires_evidence: boolean
+  external_ref: string | null
+  status: WorkStatus
+  assigned_member_id: string | null
+  assignee_name: string | null
+  check_in_at: string | null
+  check_out_at: string | null
+  created_at: string
+}
+
+export interface WorkDetailData {
+  events: Array<{ id: string; kind: string; lat: number | null; lng: number | null; note: string; created_at: string }>
+  evidence: Array<{ id: string; file_path: string; file_name: string; mime_type: string; caption: string }>
+  reports: Array<{
+    id: string; attempt: number; summary: string; checklist: Array<{ text: string; done: boolean }>; signer_name: string
+    signature_png: string; submitted_at: string; decision: 'approved' | 'rejected' | null; review_note: string
+  }>
+}
+
+export interface Assignee {
+  member_id: string
+  name: string
+  role: ExtRole
+  apt: boolean
 }

@@ -73,3 +73,6 @@ textarea { font: inherit; padding: 0.55rem 0.65rem; border: 1px solid #c3c9d9; b
 .banner.warn { background: #fff4d6; color: #7a5a00; }
 .banner.bad { background: #fdeceb; color: #b3261e; }
 progress { width: 100%; }
+.signature { width: 100%; max-width: 480px; height: auto; background: #fff; border: 1px dashed #99a; border-radius: 8px; touch-action: none; }
+.sig-img { max-width: 240px; background: #fff; border: 1px solid #e6e9f2; border-radius: 6px; }
+.thumbs { display: flex; gap: 0.4rem; flex-wrap: wrap; }
