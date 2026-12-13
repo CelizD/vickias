@@ -50,8 +50,8 @@ export function SupportPanel({ tenantId }: { tenantId: string }) {
   return (
     <section aria-label="Soporte">
       <h2>Soporte</h2>
-      <p className="muted">Cuéntanos qué pasó. Tu reporte llega al equipo de soporte de QSS, el mismo de QSS y QSS Communication.</p>
-      <form onSubmit={submit} className="card stack">
+      <p className="muted lead">Cuéntanos qué pasó. Tu reporte llega al equipo de soporte de QSS, el mismo de QSS y QSS Communication.</p>
+      <form onSubmit={submit} className="card stack support-form">
         <label>Asunto
           <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={160} required minLength={3} />
         </label>
@@ -60,30 +60,30 @@ export function SupportPanel({ tenantId }: { tenantId: string }) {
             {SUPPORT_MODULES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </label>
-        <label>¿Qué pasó?
+        <label className="wide">¿Qué pasó?
           <textarea value={description} onChange={(e) => setDescription(e.target.value)} maxLength={4000} required minLength={5} rows={4} />
         </label>
         <p className="muted">No escribas contraseñas ni claves: si las pones, el soporte las oculta.</p>
         <ErrorNote message={formError} />
         {info && <p role="status">{info}</p>}
-        <button type="submit" disabled={busy || subject.trim().length < 3 || description.trim().length < 5}>{busy ? 'Enviando…' : 'Enviar a soporte'}</button>
+        <button type="submit" className="btn" disabled={busy || subject.trim().length < 3 || description.trim().length < 5}>{busy ? 'Enviando…' : 'Enviar a soporte'}</button>
       </form>
 
       <h3>Mis reportes</h3>
       <ErrorNote message={error} />
       {loading && !data && <p className="muted">Cargando…</p>}
       {data && data.length === 0 && <p className="muted">Aún no has enviado reportes.</p>}
-      <ul className="list">
+      <ul className="cards">
         {(data ?? []).map((r: SupportRequest) => (
-          <li key={r.id} className="card">
+          <li key={r.id} className={`card support-item ${r.qss_status === 'resolved' || r.qss_status === 'closed' ? 'is-done' : ''}`}>
             <strong>{r.subject}</strong>{' '}
             {r.qss_folio ? <span className="badge">{r.qss_folio}</span> : <span className="badge warn">Sin enviar</span>}{' '}
             {r.qss_status && <span className="badge muted">{SUPPORT_STATUS_LABEL[r.qss_status] ?? r.qss_status}</span>}
             <p className="muted">{fmt(r.created_at)}</p>
             <p>{r.description}</p>
-            {r.state === 'queued' && <button type="button" onClick={() => void retry(r.id)}>Reintentar envío</button>}
+            {r.state === 'queued' && <button type="button" className="btn" onClick={() => void retry(r.id)}>Reintentar envío</button>}
             {r.replies.filter((x) => x.author === 'staff').map((x, i) => (
-              <blockquote key={i}><strong>Soporte</strong> · {fmt(x.at)}<br />{x.body}</blockquote>
+              <blockquote key={i} className="reply"><strong>Soporte</strong> · {fmt(x.at)}<br />{x.body}</blockquote>
             ))}
           </li>
         ))}

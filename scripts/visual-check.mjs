@@ -85,6 +85,13 @@ const fixtures = {
   invitations: [{ id: 'v1', kind: 'external', role: 'ext_technician', external_company_id: 'c1', email: 'nuevo.tecnico@norte.example', expires_at: iso(6), accepted_at: null, revoked_at: null }],
   incident_detail: { id: 'n2', title: 'Derrame de aceite en almacén', kind: 'near_miss', severity: 'critical', status: 'investigating', location: 'Almacén', occurred_at: iso(-3), description: 'Se derramaron unos 20 litros de aceite hidráulico cerca de la zona de carga.', reporter: 'Luis Gómez', company_name: 'Acme', work_title: 'Mantenimiento de compresor 3', updates: [{ body: 'Se contuvo el derrame y se avisó a seguridad.', author: 'Luis Gómez', created_at: iso(-3) }, { body: 'Se inicia investigación de causa.', author: 'Demo', created_at: iso(-2) }] },
   list_work_ratings: [{ id: 'r1', request_id: 'w1', title: 'Mantenimiento de compresor 3', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', quality: 5, punctuality: 4, safety: 5, comment: 'Trabajo limpio y a tiempo.', created_at: iso(-3) }],
+  billing_overview: [{ plan_code: 'basic', plan_name: 'Plan Básico', status: 'trialing', access: 'full', trial_ends_at: iso(9), current_period_end: null, grace_ends_at: null, cancel_at_period_end: false, max_externals: 10, used_externals: 9, can_manage: true, has_billing: false }],
+  plans: [{ code: 'basic', name: 'Básico', max_externals: 10, purchasable: true }, { code: 'pro', name: 'Profesional', max_externals: 50, purchasable: true }, { code: 'plus', name: 'Empresarial', max_externals: 200, purchasable: true }],
+  list_support_requests: [
+    { id: 's1', subject: 'No me carga el PDF de reportes', module: 'reports', description: 'Al pulsar Descargar PDF se queda en Generando…', state: 'sent', qss_folio: 'TCK-2026-0142', qss_status: 'in_progress', replies: [{ author: 'staff', body: 'Estamos revisando el problema; te avisamos en cuanto esté listo.', at: iso(-0.5) }], created_at: iso(-1) },
+    { id: 's2', subject: 'Duda con la factura', module: 'billing', description: 'No encuentro dónde descargar mi factura.', state: 'queued', qss_folio: null, qss_status: 'new', replies: [], created_at: iso(-0.1) },
+    { id: 's3', subject: 'Error al invitar', module: 'team', description: 'Resuelto ya.', state: 'sent', qss_folio: 'TCK-2026-0101', qss_status: 'resolved', replies: [], created_at: iso(-8) },
+  ],
   my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
   tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
   tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],

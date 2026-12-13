@@ -90,3 +90,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Estilo QSS completo: barra lateral a pantalla completa con logotipo (escritorio), modos oscuro y alto contraste con selector «Apariencia», favicon con el logotipo.
 - [x] Cotizaciones y facturas: resumen con contadores, tarjetas con monto destacado y franja de color por estado.
 - [x] Reportes y Evaluaciones rediseñados; logotipo con fondo transparente (versión clara y versión para tema oscuro).
+- [x] Soporte y Plan y facturación rediseñados (formulario, reportes con respuesta de soporte, plan con barra de uso y opciones de plan).

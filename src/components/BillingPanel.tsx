@@ -87,24 +87,24 @@ export function BillingPanel({ tenantId }: { tenantId: string }) {
       <ErrorNote message={error ?? overview.error} />
       {confirming && <p className="banner warn" role="status">Confirmando tu pago… esto tarda unos segundos.</p>}
       {notice && <p className={`banner ${notice.tone}`}>{notice.text}</p>}
-      <div className="card">
-        <p>
+      <div className="card plan-card">
+        <p className="plan-head">
           <strong>{b.plan_name}</strong> <span className="badge">{STATUS_LABEL[b.status]}</span>
         </p>
         {b.status === 'trialing' && <p className="muted">La prueba termina el {fmt(b.trial_ends_at)} ({daysLeft(b.trial_ends_at)} días restantes).</p>}
         {b.status === 'active' && b.current_period_end && (
           <p className="muted">{b.cancel_at_period_end ? 'Termina' : 'Se renueva'} el {fmt(b.current_period_end)}.</p>
         )}
-        <p>
+        <p className="plan-usage">
           Externos activos: <strong>{b.used_externals}</strong> de {b.max_externals}
         </p>
-        <progress value={pct} max={100} aria-label="Uso del plan" />
+        <progress value={pct} max={100} aria-label="Uso del plan" className={pct >= 90 ? 'near-limit' : ''} />
       </div>
 
       {b.can_manage ? (
         <>
           {b.has_billing && b.status !== 'canceled' && (
-            <p>
+            <p className="actions">
               <button className="btn" disabled={busy !== null} onClick={() => go('portal', () => openPortal(tenantId))}>
                 Administrar suscripción y método de pago
               </button>
@@ -117,7 +117,7 @@ export function BillingPanel({ tenantId }: { tenantId: string }) {
                 {(plans.data ?? [])
                   .filter((p) => p.purchasable)
                   .map((p) => (
-                    <li key={p.code} className="card">
+                    <li key={p.code} className="card plan-option">
                       <strong>{p.name}</strong>
                       <p className="muted">Hasta {p.max_externals} externos activos</p>
                       <button className="btn" disabled={busy !== null || (b.has_billing && b.status !== 'canceled')} onClick={() => go(p.code, () => startCheckout(tenantId, p.code))}>
