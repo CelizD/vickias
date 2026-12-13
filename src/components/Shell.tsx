@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { exportMyData } from '../lib/api'
 import { ProfilePanel } from './ProfilePanel'
 import { useAuth } from '../lib/auth'
@@ -11,6 +11,10 @@ export function Shell({ title, subtitle, right, guide, children }: { title: stri
   const [exportError, setExportError] = useState<string | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const welcome = useGuide(session?.user.id, guide)
+  // En celular las pestañas se desplazan: la activa (por ejemplo, al abrir desde un aviso) debe quedar a la vista.
+  useEffect(() => {
+    document.querySelector('nav.tabs button.active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  })
   async function download() {
     setExportError(null)
     try {

@@ -26,3 +26,10 @@
 
 ## Pendiente por definir
 Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o con cobro.
+
+## Fase 12: Diseño responsive
+
+- [x] Pestañas con desplazamiento horizontal en celular (y varias filas en tablet/escritorio); la pestaña activa se centra sola.
+- [x] Objetivos táctiles de al menos 44 px, campos de 16 px (sin zoom en iOS), zonas seguras (`viewport-fit=cover`), campana a todo ancho.
+- [x] `scripts/visual-check.mjs`: construye la app contra un Supabase simulado, recorre todas las pantallas en 4 tamaños (360, 390, 768, 1280 px), toma capturas y falla si hay desbordes horizontales. Uso: `node scripts/visual-check.mjs /ruta/capturas`. Antes: 100 pantallas con desborde; ahora: 0.
+- Límite: verificado solo en Chromium con datos simulados; falta probar en teléfonos reales.

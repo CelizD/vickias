@@ -1,0 +1,177 @@
+// Revisión visual y de desbordes con un Chromium real. Compila la app apuntando a un Supabase FALSO,
+// responde las peticiones con datos de ejemplo (no toca ningún servicio real) y revisa cada pestaña en
+// celular, tablet y escritorio: captura de pantalla + que nada se salga del ancho de la pantalla.
+//   Uso:  node scripts/visual-check.mjs [carpeta-de-capturas]      (por omisión /tmp/visual)
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import { createReadStream, existsSync, mkdirSync, statSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { extname, join, normalize } from 'node:path'
+
+const require = createRequire(import.meta.url)
+const { chromium } = require('playwright')
+const OUT = process.argv[2] ?? '/tmp/visual'
+const DIST = '/tmp/visual-dist'
+const MOCK = 'https://mock.supabase.co'
+const VIEWPORTS = [
+  { name: 'cel-360', width: 360, height: 740 },
+  { name: 'cel-390', width: 390, height: 844 },
+  { name: 'tablet-768', width: 768, height: 1024 },
+  { name: 'escritorio-1280', width: 1280, height: 800 },
+]
+
+// ---- compilar contra el Supabase falso ----
+rmSync(DIST, { recursive: true, force: true })
+execFileSync('npx', ['vite', 'build', '--outDir', DIST, '--emptyOutDir'], {
+  stdio: 'ignore',
+  env: { ...process.env, VITE_SUPABASE_URL: MOCK, VITE_SUPABASE_ANON_KEY: 'mock-anon-key' },
+})
+
+// ---- servidor estático con respaldo a index.html ----
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' }
+const server = createServer((req, res) => {
+  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '')
+  let file = join(DIST, path)
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(DIST, 'index.html')
+  res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' })
+  createReadStream(file).pipe(res)
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const BASE = `http://127.0.0.1:${server.address().port}`
+
+// ---- datos de ejemplo ----
+const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+const iso = (n) => new Date(Date.now() + n * 86400000).toISOString()
+const company = (id, name) => ({ id, name, kind: 'company', tax_id: 'XAXX010101000', contact_name: 'Contacto Largo Nombre Apellido', contact_email: 'contacto.muy.largo@proveedor-ejemplo.com.mx', contact_phone: '5555555555', status: 'active' })
+const LONG = 'Mantenimiento preventivo anual de equipos de refrigeración industrial de la planta norte'
+const fixtures = {
+  external_companies: [company('c1', 'Servicios Industriales del Norte S.A. de C.V.'), company('c2', 'Acme')],
+  list_contracts: [{ id: 'k1', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', number: 'CT-2026-001', title: LONG, start_date: day(-100), end_date: day(12), amount: 1250000.5, currency: 'MXN', notes: '', status: 'active', days_left: 12, orders: 3, ordered_total: 400000 }],
+  list_purchase_orders: [{ id: 'o1', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', contract_id: 'k1', contract_title: LONG, number: 'OC-000123', description: LONG, amount: 85000, currency: 'MXN', issued_on: day(-5), status: 'open' }],
+  list_quotes: [{ id: 'q1', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', work_id: null, work_title: null, title: LONG, description: LONG, amount: 45000, currency: 'MXN', valid_until: day(10), status: 'submitted', decision_note: '', created_at: iso(-2) }],
+  list_invoices: [{ id: 'i1', company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', po_id: 'o1', po_number: 'OC-000123', quote_id: null, quote_title: null, number: 'F-2026-0001', amount: 45000, currency: 'MXN', issued_on: day(-20), due_on: day(-3), notes: LONG, status: 'approved', decision_note: '', paid_at: null, created_at: iso(-20) }],
+  list_incidents: [{ id: 'n1', title: LONG, kind: 'injury', severity: 'high', status: 'open', location: 'Planta norte', occurred_at: iso(-1), company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', reporter: 'Ana Pérez', created_at: iso(-1) }],
+  rating_summary: [{ company_id: 'c1', company_name: 'Servicios Industriales del Norte S.A. de C.V.', ratings: 4, quality: 4.5, punctuality: 4, safety: 5, overall: 4.5 }],
+  compliance_summary: [{ company_id: 'c1', total: 6, ok: 3, expiring: 1, expired: 1, missing: 1, pending: 0, rejected: 0, compliant: false }],
+  my_mfa_state: { ok: true, required: false, enrolled: false, aal: 'aal1' },
+  tenant_2fa_status: { required: false, staff_total: 3, staff_enrolled: 1, externals_total: 5, externals_enrolled: 2 },
+  tenant_members: [{ role: 'admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' } }],
+  notifications: [{ id: 'a1', kind: 'work', title: LONG, body: '', target: 'work', entity_id: null, read_at: null, created_at: iso(-1) }],
+}
+const externalFixtures = { ...fixtures, tenant_members: [], external_members: [{ id: 'm1', role: 'ext_admin', tenants: { id: 't1', name: 'Empresa Demostración con un Nombre Bastante Largo' }, external_companies: { id: 'c1', name: 'Servicios Industriales del Norte S.A. de C.V.' } }] }
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' }
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
+const session = () => {
+  const exp = Math.floor(Date.now() / 1000) + 3600
+  const user = { id: 'u1', aud: 'authenticated', role: 'authenticated', email: 'demo@example.com', app_metadata: {}, user_metadata: { full_name: 'Demo' }, created_at: iso(-30) }
+  return { access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u1', aud: 'authenticated', role: 'authenticated', exp })}.firma`, token_type: 'bearer', expires_in: 3600, expires_at: exp, refresh_token: 'r', user }
+}
+
+async function newPage(browser, vp, fx, withSession) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, hasTouch: vp.width < 800 })
+  if (withSession) await ctx.addInitScript((s) => { localStorage.setItem('sb-mock-auth-token', JSON.stringify(s)); localStorage.setItem(`qssc:welcome:u1:staff`, '1'); localStorage.setItem(`qssc:welcome:u1:external`, '1') }, session())
+  await ctx.route(`${MOCK}/**`, (route) => {
+    const req = route.request()
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    const url = new URL(req.url())
+    const json = (body, status = 200) => route.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    if (url.pathname.startsWith('/auth/v1/')) return json(session().user)
+    const m = url.pathname.match(/^\/rest\/v1\/(rpc\/)?([^/]+)/)
+    if (!m) return json({})
+    const name = m[2]
+    const data = fx[name]
+    const single = (req.headers()['accept'] ?? '').includes('vnd.pgrst.object')
+    if (single) return Array.isArray(data) && data.length ? json(data[0]) : data && !Array.isArray(data) ? json(data) : json({ code: 'PGRST116', message: 'sin filas' }, 406)
+    if (m[1]) return json(data ?? null)
+    return json(Array.isArray(data) ? data : data ? [data] : [])
+  })
+  const page = await ctx.newPage()
+  return { ctx, page }
+}
+
+// Elementos que se salen del ancho de la pantalla (ignorando lo que está dentro de un contenedor con scroll propio).
+const overflowProbe = () => {
+  const vw = document.documentElement.clientWidth
+  const scrolls = (el) => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') return true } return false }
+  const bad = []
+  for (const el of document.querySelectorAll('body *')) {
+    const r = el.getBoundingClientRect()
+    if (r.width === 0 || r.height === 0) continue
+    if (r.right > vw + 1 && !scrolls(el)) bad.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''} «${(el.textContent || '').trim().slice(0, 30)}» (+${Math.round(r.right - vw)}px)`)
+  }
+  // Objetivos táctiles pequeños (botones, enlaces, campos) en pantallas táctiles.
+  const small = []
+  if (vw < 800) {
+    for (const el of document.querySelectorAll('button, a[href], input:not([type=checkbox]):not([type=radio]), select, textarea')) {
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0) continue
+      if (r.height < 36) small.push(`${el.tagName.toLowerCase()} «${(el.textContent || el.getAttribute('aria-label') || el.getAttribute('type') || '').trim().slice(0, 24)}» ${Math.round(r.height)}px`)
+    }
+  }
+  return { scrollWidth: document.documentElement.scrollWidth, vw, bad: bad.slice(0, 6), small: small.slice(0, 6), smallCount: small.length }
+}
+
+mkdirSync(OUT, { recursive: true })
+const browser = await chromium.launch()
+const problems = []
+const report = (label, r) => {
+  const over = r.scrollWidth > r.vw + 1 || r.bad.length > 0
+  console.log(`${over ? 'DESBORDA' : 'ok      '} ${label}${over ? `  (ancho ${r.scrollWidth} > ${r.vw}; ${r.bad.join(' | ')})` : ''}${r.smallCount ? `  [táctil pequeño: ${r.smallCount} p.ej. ${r.small.slice(0, 3).join(', ')}]` : ''}`)
+  if (over) problems.push(label)
+  return r
+}
+
+for (const vp of VIEWPORTS) {
+  // Acceso y legales (sin sesión)
+  {
+    const { ctx, page } = await newPage(browser, vp, fixtures, false)
+    for (const [name, path] of [['login', '/'], ['privacidad', '/privacidad']]) {
+      await page.goto(BASE + path)
+      await page.waitForSelector('h1')
+      await page.screenshot({ path: join(OUT, `${vp.name}-${name}.png`), fullPage: true })
+      report(`${vp.name} ${name}`, await page.evaluate(overflowProbe))
+    }
+    await ctx.close()
+  }
+  // Panel de la empresa: cada pestaña
+  {
+    const { ctx, page } = await newPage(browser, vp, fixtures, true)
+    await page.goto(BASE + '/')
+    await page.waitForSelector('nav.tabs button', { timeout: 15000 })
+    const labels = await page.$$eval('nav.tabs > button', (bs) => bs.map((b) => b.textContent))
+    for (const label of labels) {
+      await page.click(`nav.tabs > button:text-is("${label}")`)
+      await page.waitForTimeout(250)
+      const slug = label.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-')
+      await page.screenshot({ path: join(OUT, `${vp.name}-panel-${slug}.png`), fullPage: true })
+      report(`${vp.name} panel/${label}`, await page.evaluate(overflowProbe))
+    }
+    // Perfil abierto y campana de avisos
+    await page.click('button:text-is("Mi perfil")')
+    await page.waitForTimeout(250)
+    await page.screenshot({ path: join(OUT, `${vp.name}-perfil.png`), fullPage: true })
+    report(`${vp.name} perfil`, await page.evaluate(overflowProbe))
+    await ctx.close()
+  }
+  // Portal del proveedor
+  {
+    const { ctx, page } = await newPage(browser, vp, externalFixtures, true)
+    await page.goto(BASE + '/')
+    await page.waitForSelector('nav.tabs button', { timeout: 15000 })
+    const labels = await page.$$eval('nav.tabs > button', (bs) => bs.map((b) => b.textContent))
+    for (const label of labels) {
+      await page.click(`nav.tabs > button:text-is("${label}")`)
+      await page.waitForTimeout(250)
+      const slug = label.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-')
+      await page.screenshot({ path: join(OUT, `${vp.name}-portal-${slug}.png`), fullPage: true })
+      report(`${vp.name} portal/${label}`, await page.evaluate(overflowProbe))
+    }
+    await ctx.close()
+  }
+}
+await browser.close()
+server.close()
+console.log(problems.length ? `\n${problems.length} pantalla(s) con desborde horizontal.` : '\nSin desbordes horizontales.')
+console.log(`Capturas en ${OUT}`)
+process.exit(problems.length ? 1 : 0)

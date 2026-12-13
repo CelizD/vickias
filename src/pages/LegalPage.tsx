@@ -7,7 +7,7 @@ export function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
   const doc = kind === 'privacy' ? privacyDoc(entity) : termsDoc(entity)
   return (
     <main className="content legal">
-      <p><Link to="/">← Volver</Link></p>
+      <p><Link className="back-link" to="/">← Volver</Link></p>
       <h1>{doc.title}</h1>
       <p className="muted">Versión {LEGAL_VERSION}</p>
       {hasPlaceholders(entity) && (

@@ -29,8 +29,8 @@ input, select { font: inherit; padding: 0.55rem 0.65rem; border: 1px solid #c3c9
 .btn.link { background: transparent; color: #2b59c3; padding: 0; text-align: left; }
 .btn.danger { color: #b3261e; margin-top: 1rem; }
 .error { color: #b3261e; margin: 0; }
-.tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid #dfe3ee; margin-bottom: 1rem; }
-.tabs button { font: inherit; background: none; border: 0; padding: 0.6rem 1rem; cursor: pointer; border-bottom: 3px solid transparent; }
+.tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid #dfe3ee; margin-bottom: 1rem; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+.tabs button { font: inherit; background: none; border: 0; padding: 0.6rem 1rem; cursor: pointer; border-bottom: 3px solid transparent; flex: 0 0 auto; white-space: nowrap; }
 .tabs button.active { border-bottom-color: #2b59c3; font-weight: 600; }
 .list { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.4rem; }
 .list li { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; background: #fff; border: 1px solid #e6e9f2; border-radius: 8px; flex-wrap: wrap; }
@@ -76,3 +76,51 @@ progress { width: 100%; }
 .signature { width: 100%; max-width: 480px; height: auto; background: #fff; border: 1px dashed #99a; border-radius: 8px; touch-action: none; }
 .sig-img { max-width: 240px; background: #fff; border: 1px solid #e6e9f2; border-radius: 6px; }
 .thumbs { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+
+/* ---------- Adaptación a pantallas ---------- */
+html { -webkit-text-size-adjust: 100%; }
+img, svg, canvas, video { max-width: 100%; }
+.shell, .content, .center { min-width: 0; }
+input, select, textarea { max-width: 100%; }
+.list li > span, .card, .cards > li { min-width: 0; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid #8fb0ff; outline-offset: 2px; }
+.topbar, .content { padding-left: max(1.25rem, env(safe-area-inset-left)); padding-right: max(1.25rem, env(safe-area-inset-right)); }
+.topbar { padding-top: max(0.75rem, env(safe-area-inset-top)); }
+.content { padding-bottom: max(4rem, calc(env(safe-area-inset-bottom) + 2rem)); }
+.legal-links { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.legal-links a { padding: 0.35rem 0.15rem; }
+.topbar-right { flex-wrap: wrap; }
+.topbar-right > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 18rem; }
+
+/* Pantallas medianas y grandes: todas las pestañas visibles, en varias filas si hace falta. */
+@media (min-width: 768px) {
+  .tabs { flex-wrap: wrap; overflow-x: visible; }
+}
+
+/* Celular y tablet pequeña. */
+@media (max-width: 767px) {
+  h1 { font-size: 1.35rem; overflow-wrap: anywhere; }
+  .topbar { gap: 0.5rem; }
+  .topbar-right { width: 100%; gap: 0.5rem; }
+  .topbar-right > .muted { order: 5; flex: 1 1 100%; max-width: 100%; }
+  .center { margin: 1.5rem auto; padding: 0 1rem; }
+  .list li { flex-direction: column; align-items: stretch; gap: 0.4rem; }
+  .list li > span:last-child:not(:first-child) { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .bell-panel { position: fixed; left: 0.5rem; right: 0.5rem; top: 3.5rem; width: auto; max-height: calc(100vh - 5rem); }
+  .tabs button { padding: 0.7rem 0.85rem; }
+}
+
+/* Pantallas táctiles: objetivos de al menos 44 px y letra de 16 px (evita el zoom automático de iPhone al escribir). */
+@media (max-width: 767px), (pointer: coarse) {
+  .btn, .tabs button { min-height: 44px; }
+  .btn.ghost { padding: 0.55rem 0.8rem; font-size: 0.95rem; }
+  .btn.link { min-height: 0; padding: 0.5rem 0; }
+  input:not([type='checkbox']):not([type='radio']), select, textarea { min-height: 44px; font-size: 16px; }
+  input[type='checkbox'], input[type='radio'] { width: 1.35rem; height: 1.35rem; }
+  .row { gap: 0.6rem; }
+  .btn + .btn { margin-left: 0.25rem; }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .legal-links a, a.back-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.5rem; }
+}
