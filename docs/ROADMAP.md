@@ -66,4 +66,7 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] F16.03 (dinámico) Barrido entre empresas: se siembra una empresa con datos de todos los módulos y se llama cada función pública (más de 100) desde otra empresa, desde un técnico externo ajeno y desde un usuario sin membresía, con los identificadores reales; nada debe volver ni cambiar. Probado con mutaciones.
 - [x] F16.04 Archivos: migración 22 (`orphan_storage_objects`, solo clave de servicio) y limpieza semanal en el cron `retention` de archivos subidos sin registro con más de 3 días (documentos, evidencias, adjuntos, fotos). Nunca toca archivos de menos de un día ni con registro.
 - [x] F16.05 APIs: `qss/sync` ahora limita la frecuencia (era la única ruta con sesión sin límite); prueba automática de que toda ruta valida método, limita frecuencia, verifica firma/secreto, no registra secretos, no incrusta claves y mantiene las cabeceras (CSP sin `unsafe-inline` en scripts).
-- [ ] F16.06 errores e interfaz, F16.07 identidad comercial, F16.08 pruebas con servicios reales, F16.09 cierre.
+- [x] F16.06 Revisión de errores e interfaz: sin TODO/console.log en el código; 1000 pruebas; revisión visual sin desbordes.
+- [x] F16.07 Identidad: se decidió mantener «QSS Communication» por ahora.
+- [x] F16.08 Preparado (no ejecutable desde el entorno): `docs/PRODUCCION.md` con la lista de pruebas con servicios reales y `scripts/smoke.mjs`.
+- [x] F16.09 Cierre: informe en `docs/PRODUCCION.md`. Pendiente del dueño: ejecutar esa lista.
