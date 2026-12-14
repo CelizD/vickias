@@ -345,7 +345,7 @@ export interface QssOrder {
 
 export interface QssOutboxItem {
   id: string
-  action: 'start' | 'complete'
+  action: 'offered' | 'accepted' | 'declined' | 'start' | 'complete'
   state: 'pending' | 'sending' | 'sent' | 'failed'
   attempts: number
   last_error: string | null

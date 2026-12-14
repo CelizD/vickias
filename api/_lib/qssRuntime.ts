@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { verifyUserWithMfa } from './auth.js'
 import { decryptSecret, parseKey } from './crypto.js'
-import { QssClient, type SyncDeps, type WebhookDeps } from './qss.js'
+import { QssClient, type OutboxAction, type SyncDeps, type WebhookDeps } from './qss.js'
 
 type Admin = SupabaseClient
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -53,8 +53,10 @@ export function syncDeps(admin: Admin, key: Buffer): SyncDeps {
     },
     ingest: ingestVia(admin),
     async claim(limit, tenantId) {
-      const rows = must(await admin.rpc('qss_outbox_claim', { p_limit: limit, p_tenant: tenantId ?? null }), 'qss_outbox_claim') as Array<{ id: string; action: 'start' | 'complete'; qss_order_id: string; base_url: string; api_key_enc: string }>
-      return rows.map((r) => ({ id: r.id, action: r.action, qssOrderId: r.qss_order_id, baseUrl: r.base_url, apiKeyEnc: r.api_key_enc }))
+      const rows = must(await admin.rpc('qss_outbox_claim', { p_limit: limit, p_tenant: tenantId ?? null }), 'qss_outbox_claim') as Array<{
+        id: string; action: OutboxAction; qss_order_id: string; base_url: string; api_key_enc: string; payload?: Record<string, unknown>
+      }>
+      return rows.map((r) => ({ id: r.id, action: r.action, qssOrderId: r.qss_order_id, baseUrl: r.base_url, apiKeyEnc: r.api_key_enc, payload: r.payload }))
     },
     async outboxResult(id, error) {
       must(await admin.rpc('qss_outbox_result', { p_id: id, p_error: error }), 'qss_outbox_result')

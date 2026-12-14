@@ -64,7 +64,13 @@ describe('Contratistas externos y mantenimiento (PGlite)', () => {
     expect(await q(`SELECT id FROM public.contractor_links`)).toHaveLength(0)
   })
 
-  it('offer_qss_order marca tipo preventivo y pending; aceptar y rechazar actualizan estado y liberan la OT', async () => {
+  it('offer_qss_order marca tipo preventivo y pending; aceptar y rechazar actualizan estado, liberan la OT y encolan write-back', async () => {
+    await asService(db)
+    await q(
+      `SELECT public.qss_connection_upsert($1, 'https://qss.planta1.com', 'v1:a:b:c', 'v1:d:e:f', true, $2)`,
+      [t1, u.a1],
+    )
+
     await asSuperuser(db)
     const o1 = (await q<{ id: string }>(
       `INSERT INTO public.qss_orders (tenant_id, qss_order_id, folio, title, order_type, priority, equipment_code, equipment_name, state)
@@ -106,6 +112,21 @@ describe('Contratistas externos y mantenimiento (PGlite)', () => {
     // La OT o2 quedó libre para ofrecerla a otro contratista
     const qss2 = (await q<{ work_request_id: string | null }>(`SELECT work_request_id FROM public.qss_orders WHERE id = $1`, [o2]))[0]
     expect(qss2.work_request_id).toBeNull()
+
+    // Se encolaron write-backs de offered, accepted y declined con contractorName y reason
+    await asService(db)
+    const claimed = await q<{ action: string; qss_order_id: string; payload: Record<string, unknown> }>(
+      `SELECT action, qss_order_id, payload FROM public.qss_outbox_claim(20, $1)`,
+      [t1],
+    )
+    expect(claimed.map((r) => `${r.qss_order_id}:${r.action}`).sort()).toEqual([
+      'qss-cm-2:declined',
+      'qss-cm-2:offered',
+      'qss-pm-1:accepted',
+      'qss-pm-1:offered',
+    ])
+    const dec = claimed.find((r) => r.action === 'declined')!
+    expect(dec.payload).toEqual({ contractorName: 'Mantto B', reason: 'Sin refacciones esta semana' })
   })
 
   it('apply_contractor_billing_event activa contractor_basic, es idempotente y rechaza planes de tenant', async () => {

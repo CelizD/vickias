@@ -236,6 +236,19 @@ export class QssClient {
   async setStatus(baseUrl: string, apiKey: string, orderId: string, status: 'in_progress' | 'completed'): Promise<void> {
     await this.call(baseUrl, apiKey, 'PUT', `/api/work-orders/${encodeURIComponent(orderId)}`, { status })
   }
+
+  async updateExternalOffer(
+    baseUrl: string,
+    apiKey: string,
+    orderId: string,
+    patch: {
+      externalContractorName?: string | null
+      externalOfferStatus: 'pending' | 'accepted' | 'declined'
+      externalDeclineReason?: string | null
+    },
+  ): Promise<void> {
+    await this.call(baseUrl, apiKey, 'PUT', `/api/work-orders/${encodeURIComponent(orderId)}`, patch)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -290,13 +303,15 @@ export async function handleWebhook(deps: WebhookDeps, connectionId: unknown, ra
   return { status: 200, body: { outcome } }
 }
 
+export type OutboxAction = 'offered' | 'accepted' | 'declined' | 'start' | 'complete'
+
 export interface SyncDeps {
-  client: Pick<QssClient, 'listOrders' | 'setStatus'>
+  client: Pick<QssClient, 'listOrders' | 'setStatus'> & Partial<Pick<QssClient, 'updateExternalOffer'>>
   decrypt(blob: string): string
   pollTargets(tenantId?: string): Promise<Array<{ tenantId: string; baseUrl: string; apiKeyEnc: string }>>
   pollResult(tenantId: string, error: string | null): Promise<void>
   ingest(tenantId: string, delivery: string, event: string, data: Record<string, unknown>): Promise<string>
-  claim(limit: number, tenantId?: string): Promise<Array<{ id: string; action: 'start' | 'complete'; qssOrderId: string; baseUrl: string; apiKeyEnc: string }>>
+  claim(limit: number, tenantId?: string): Promise<Array<{ id: string; action: OutboxAction; qssOrderId: string; baseUrl: string; apiKeyEnc: string; payload?: Record<string, unknown> }>>
   outboxResult(id: string, error: string | null): Promise<void>
   now?: () => number
 }
@@ -325,12 +340,27 @@ export async function pollConnections(deps: SyncDeps, tenantId?: string, budgetM
   return { polled, failed, applied }
 }
 
-/** Envía a QSS los cambios pendientes (iniciar / completar). Los fallos se reintentan hasta 5 veces. */
+/** Envía a QSS los cambios pendientes (oferta, aceptación/rechazo, iniciar y completar). Los fallos se reintentan hasta 5 veces. */
 export async function processOutbox(deps: SyncDeps, limit = 20, tenantId?: string): Promise<{ sent: number; failed: number }> {
   let sent = 0, failed = 0
   for (const item of await deps.claim(limit, tenantId)) {
     try {
-      await deps.client.setStatus(item.baseUrl, deps.decrypt(item.apiKeyEnc), item.qssOrderId, item.action === 'start' ? 'in_progress' : 'completed')
+      const apiKey = deps.decrypt(item.apiKeyEnc)
+      if (item.action === 'start' || item.action === 'complete') {
+        await deps.client.setStatus(item.baseUrl, apiKey, item.qssOrderId, item.action === 'start' ? 'in_progress' : 'completed')
+      } else if (deps.client.updateExternalOffer) {
+        const contractorName = typeof item.payload?.contractorName === 'string' && item.payload.contractorName.trim()
+          ? item.payload.contractorName.trim()
+          : null
+        const reason = typeof item.payload?.reason === 'string' && item.payload.reason.trim()
+          ? item.payload.reason.trim()
+          : null
+        await deps.client.updateExternalOffer(item.baseUrl, apiKey, item.qssOrderId, {
+          externalContractorName: contractorName,
+          externalOfferStatus: item.action === 'offered' ? 'pending' : item.action,
+          externalDeclineReason: item.action === 'declined' ? reason : null,
+        })
+      }
       await deps.outboxResult(item.id, null)
       sent += 1
     } catch (e) {
