@@ -3,6 +3,7 @@ import { getEmailEnabled, listNotifications, markNotificationsRead, setEmailEnab
 import { useAuth } from '../lib/auth'
 import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
 import type { AppNotification } from '../lib/types'
+import { BellIcon } from './Icons'
 
 export type NavTarget = 'messages' | 'announcements' | 'documents' | 'work'
 
@@ -48,7 +49,8 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
   return (
     <div className="bell" ref={wrapRef}>
       <button
-        className="btn ghost"
+        type="button"
+        className="icon-btn bell-btn"
         aria-label={`Notificaciones${unread.length ? `, ${unread.length} sin leer` : ''}`}
         aria-expanded={open}
         onClick={() => {
@@ -56,7 +58,8 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
           if (!open) refresh()
         }}
       >
-        🔔{unread.length > 0 && <span className="count">{unread.length > 9 ? '9+' : unread.length}</span>}
+        <BellIcon size={20} />
+        {unread.length > 0 && <span className="count">{unread.length > 9 ? '9+' : unread.length}</span>}
       </button>
       {open && (
         <div className="bell-panel" role="dialog" aria-label="Notificaciones">

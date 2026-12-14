@@ -14,6 +14,7 @@ import { IncidentsPanel } from '../components/IncidentsPanel'
 import { ContractsPanel } from '../components/ContractsPanel'
 import { BillingDocsPanel } from '../components/BillingDocsPanel'
 import { InviteBox } from '../components/InviteBox'
+import { NavIcon } from '../components/Icons'
 import { ErrorNote, Shell } from '../components/Shell'
 import { TechnicianCard } from '../components/TechnicianCard'
 import { listExternalPeople, listInvitations, revokeInvitation, setExternalMemberStatus } from '../lib/api'
@@ -49,7 +50,16 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {groups.map(([group, keys]) => [
         <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
         ...keys.map((key) => (
-          <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{L[key]}</button>
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? 'active' : ''}
+            aria-current={tab === key ? 'page' : undefined}
+            onClick={() => setTab(key)}
+          >
+            <NavIcon name={key} />
+            <span>{L[key]}</span>
+          </button>
         )),
       ])}
     </nav>
@@ -61,6 +71,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       nav={nav}
       title={m.company.name}
       subtitle={`Trabajas con ${m.tenant.name}`}
+      section={L[tab]}
       right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
     >
       <div className="portal-head">

@@ -6,6 +6,7 @@ import { DocumentsPanel } from '../components/DocumentsPanel'
 import { ExternalsPanel } from '../components/ExternalsPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
 import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
+import { NavIcon } from '../components/Icons'
 import { Shell } from '../components/Shell'
 import { QssPanel } from '../components/QssPanel'
 import { RatingsPanel } from '../components/RatingsPanel'
@@ -64,22 +65,37 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
   const canManage = current.role === 'admin' || current.role === 'coordinator'
   const companies = useAsync(() => listCompanies(current.tenant.id), [current.tenant.id])
   const list = (companies.data ?? []).filter((c) => c.status === 'active').map((c) => ({ id: c.id, name: c.name }))
+  const activeLabel = TABS.find(([k]) => k === tab)?.[1]
 
   const nav = (
     <nav className="tabs main" aria-label="Secciones">
-            {GROUPS.map(([group, keys]) => [
-              <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
-              ...keys.map((key) => (
-                <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
-                  {TABS.find(([k]) => k === key)?.[1]}
-                </button>
-              )),
-            ])}
-          </nav>
+      {GROUPS.map(([group, keys]) => [
+        <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
+        ...keys.map((key) => (
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? 'active' : ''}
+            aria-current={tab === key ? 'page' : undefined}
+            onClick={() => setTab(key)}
+          >
+            <NavIcon name={key} />
+            <span>{TABS.find(([k]) => k === key)?.[1]}</span>
+          </button>
+        )),
+      ])}
+    </nav>
   )
 
   return (
-    <Shell title={current.tenant.name} subtitle="Panel de la empresa" guide="staff" nav={nav} right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}>
+    <Shell
+      title={current.tenant.name}
+      subtitle="Panel de la empresa"
+      section={activeLabel}
+      guide="staff"
+      nav={nav}
+      right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
+    >
       {memberships.length > 1 && (
         <label className="inline">
           Empresa:{' '}
