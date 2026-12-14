@@ -16,6 +16,10 @@ import type {
   WorkPermit,
   AckRow,
   BillingOverview,
+  ContractorBillingOverview,
+  ContractorLink,
+  ContractorMembership,
+  MaintenanceKind,
   OperatorPlan,
   OperatorTenant,
   PlanInfo,
@@ -71,16 +75,33 @@ async function profilesById(ids: string[]): Promise<Map<string, Profile>> {
 }
 
 export async function loadContext(userId: string): Promise<UserContext> {
-  const [tm, em] = await Promise.all([
+  const [tm, em, cm] = await Promise.all([
     db().from('tenant_members').select('role, tenants(id, name)').eq('user_id', userId),
     db()
       .from('external_members')
       .select('id, role, tenants(id, name), external_companies(id, name)')
       .eq('user_id', userId)
       .eq('status', 'active'),
+    db()
+      .from('contractor_members')
+      .select('id, role, contractors(id, name, slug, tax_id)')
+      .eq('user_id', userId)
+      .eq('status', 'active'),
   ])
   fail(tm.error)
   fail(em.error)
+  const contractors: ContractorMembership[] = cm.error
+    ? []
+    : (cm.data ?? [])
+        .map((r) => {
+          const row = r as unknown as {
+            id: string
+            role: ExtRole
+            contractors: { id: string; name: string; slug: string; tax_id: string } | null
+          }
+          return { id: row.id, role: row.role, contractor: row.contractors }
+        })
+        .filter((r): r is ContractorMembership => Boolean(r.contractor))
   return {
     tenants: (tm.data ?? []).map((r) => {
       const row = r as unknown as { role: TenantRole; tenants: { id: string; name: string } }
@@ -99,6 +120,7 @@ export async function loadContext(userId: string): Promise<UserContext> {
       .filter((r): r is typeof r & { tenant: { id: string; name: string }; company: { id: string; name: string } } =>
         Boolean(r.tenant && r.company),
       ),
+    contractors,
   }
 }
 
@@ -106,6 +128,44 @@ export async function createTenant(name: string, slug: string): Promise<string> 
   const { data, error } = await db().rpc('create_tenant', { p_name: name, p_slug: slug })
   fail(error)
   return data as string
+}
+
+export async function createContractor(name: string, slug: string, taxId = ''): Promise<string> {
+  const { data, error } = await db().rpc('create_contractor', { p_name: name, p_slug: slug, p_tax_id: taxId })
+  fail(error)
+  return data as string
+}
+
+export async function linkContractorCompany(contractorId: string, companyId: string): Promise<string> {
+  const { data, error } = await db().rpc('link_contractor_company', { p_contractor: contractorId, p_company: companyId })
+  fail(error)
+  return data as string
+}
+
+export async function listContractorLinks(contractorId: string): Promise<ContractorLink[]> {
+  const { data, error } = await db()
+    .from('contractor_links')
+    .select('id, tenant_id, contractor_id, external_company_id, status, tenants(name), external_companies(name)')
+    .eq('contractor_id', contractorId)
+    .order('created_at', { ascending: false })
+  fail(error)
+  return (data ?? []).map((r) => {
+    const row = r as unknown as ContractorLink & { tenants: { name: string } | null; external_companies: { name: string } | null }
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      contractor_id: row.contractor_id,
+      external_company_id: row.external_company_id,
+      status: row.status,
+      tenant_name: row.tenants?.name ?? '',
+      company_name: row.external_companies?.name ?? '',
+    }
+  })
+}
+
+export async function setContractorLinkStatus(linkId: string, status: 'active' | 'paused' | 'revoked'): Promise<void> {
+  const { error } = await db().rpc('set_contractor_link_status', { p_link: linkId, p_status: status })
+  fail(error)
 }
 
 export async function listCompanies(tenantId: string): Promise<ExternalCompany[]> {
@@ -500,9 +560,25 @@ export async function billingOverview(tenantId: string): Promise<BillingOverview
 }
 
 export async function listPlans(): Promise<PlanInfo[]> {
-  const { data, error } = await db().from('plans').select('code, name, max_externals, purchasable').order('sort_order')
+  const { data, error } = await db().from('plans').select('code, name, max_externals, purchasable, audience, max_clients').order('sort_order')
+  fail(error)
+  return (data as PlanInfo[]).filter((p) => p.audience !== 'contractor')
+}
+
+export async function listContractorPlans(): Promise<PlanInfo[]> {
+  const { data, error } = await db()
+    .from('plans')
+    .select('code, name, max_externals, purchasable, audience, max_clients')
+    .eq('audience', 'contractor')
+    .order('sort_order')
   fail(error)
   return data as PlanInfo[]
+}
+
+export async function contractorBillingOverview(contractorId: string): Promise<ContractorBillingOverview | null> {
+  const { data, error } = await db().rpc('contractor_billing_overview', { p_contractor: contractorId })
+  fail(error)
+  return ((data as ContractorBillingOverview[] | null) ?? [])[0] ?? null
 }
 
 async function billingPost(path: string, body: Record<string, unknown>): Promise<string> {
@@ -517,6 +593,8 @@ async function billingPost(path: string, body: Record<string, unknown>): Promise
 
 export const startCheckout = (tenantId: string, planCode: string) => billingPost('/api/billing/checkout', { tenantId, planCode })
 export const openPortal = (tenantId: string) => billingPost('/api/billing/portal', { tenantId })
+export const startContractorCheckout = (contractorId: string, planCode: string) => billingPost('/api/billing/checkout', { contractorId, planCode })
+export const openContractorPortal = (contractorId: string) => billingPost('/api/billing/portal', { contractorId })
 
 export async function isPlatformOperator(): Promise<boolean> {
   const { data, error } = await db().rpc('is_platform_operator')
@@ -559,7 +637,7 @@ const EVIDENCE_BUCKET = 'evidence'
 async function fetchWorkRequests(tenantId: string): Promise<WorkRequest[]> {
   const { data, error } = await db()
     .from('work_requests')
-    .select('id, external_company_id, title, description, location, priority, due_on, checklist, requires_evidence, external_ref, status, assigned_member_id, check_in_at, check_out_at, permit_kinds, created_at, external_companies(name)')
+    .select('id, tenant_id, external_company_id, title, description, location, priority, due_on, checklist, requires_evidence, external_ref, status, assigned_member_id, check_in_at, check_out_at, permit_kinds, offer_status, declined_reason, maintenance_kind, equipment_label, created_at, external_companies(name)')
     .eq('tenant_id', tenantId)
     .order('created_at', { ascending: false })
   fail(error)
@@ -573,6 +651,18 @@ async function fetchWorkRequests(tenantId: string): Promise<WorkRequest[]> {
     for (const m of ms ?? []) names.set(m.id as string, profiles.get(m.user_id as string)?.full_name || profiles.get(m.user_id as string)?.email || '—')
   }
   return rows.map((r) => ({ ...r, company_name: r.external_companies?.name ?? '', assignee_name: r.assigned_member_id ? (names.get(r.assigned_member_id) ?? null) : null }))
+}
+
+/** Vista combinada de trabajos de todos los clientes A de un contratista. */
+export async function listMultiTenantWorkRequests(tenants: Array<{ id: string; name: string }>): Promise<WorkRequest[]> {
+  const unique = [...new Map(tenants.map((t) => [t.id, t])).values()]
+  const lists = await Promise.all(
+    unique.map(async (t) => {
+      const rows = await listWorkRequests(t.id)
+      return rows.map((r) => ({ ...r, tenant_id: t.id, tenant_name: t.name }))
+    }),
+  )
+  return lists.flat().sort((a, b) => b.created_at.localeCompare(a.created_at))
 }
 
 /** Sin señal devuelve la última copia vista (solo lectura) en lugar de fallar. */
@@ -614,13 +704,35 @@ async function fetchWorkDetail(id: string): Promise<WorkDetailData> {
 
 export async function createWorkRequest(input: {
   companyId: string; title: string; description: string; location: string; priority: WorkPriority; dueOn: string | null; checklist: string[]; ref: string
+  maintenanceKind?: MaintenanceKind; equipmentLabel?: string; offerPending?: boolean
 }): Promise<string> {
   const { data, error } = await db().rpc('create_work_request', {
     p_company: input.companyId, p_title: input.title, p_description: input.description, p_location: input.location,
     p_priority: input.priority, p_due_on: input.dueOn, p_checklist: input.checklist, p_ref: input.ref,
   })
   fail(error)
-  return data as string
+  const id = data as string
+  if ((input.maintenanceKind && input.maintenanceKind !== 'general') || input.equipmentLabel?.trim() || input.offerPending) {
+    await setWorkMaintenanceMeta(id, input.maintenanceKind ?? 'general', input.equipmentLabel ?? '', Boolean(input.offerPending))
+  }
+  return id
+}
+
+export async function setWorkMaintenanceMeta(requestId: string, kind: MaintenanceKind, equipment: string, offerPending = false): Promise<void> {
+  const { error } = await db().rpc('set_work_maintenance_meta', {
+    p_request: requestId, p_kind: kind, p_equipment: equipment, p_offer_pending: offerPending,
+  })
+  fail(error)
+}
+
+export async function acceptWorkOffer(requestId: string): Promise<void> {
+  const { error } = await db().rpc('accept_work_offer', { p_request: requestId })
+  fail(error)
+}
+
+export async function declineWorkOffer(requestId: string, reason: string): Promise<void> {
+  const { error } = await db().rpc('decline_work_offer', { p_request: requestId, p_reason: reason })
+  fail(error)
 }
 
 export async function workAssignees(companyId: string): Promise<Assignee[]> {

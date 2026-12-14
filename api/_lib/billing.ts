@@ -12,6 +12,7 @@ export interface BillingChange {
   type: string
   created: string
   tenantId: string | null
+  contractorId?: string | null
   customer: string | null
   subscription: string | null
   patch: Record<string, unknown>
@@ -37,7 +38,12 @@ export function mapStripeStatus(status: unknown): 'active' | 'past_due' | 'cance
 
 const id = (v: unknown): string | null => (typeof v === 'string' ? v : v && typeof v === 'object' && typeof (v as any).id === 'string' ? (v as any).id : null)
 const iso = (secs: unknown): string | undefined => (typeof secs === 'number' && secs > 0 ? new Date(secs * 1000).toISOString() : undefined)
+const contractorFrom = (o: Record<string, any>): string | null => {
+  const c = o.metadata?.contractor_id
+  return typeof c === 'string' && UUID.test(c) ? c : null
+}
 const tenantFrom = (o: Record<string, any>): string | null => {
+  if (contractorFrom(o)) return null
   const t = o.client_reference_id ?? o.metadata?.tenant_id
   return typeof t === 'string' && UUID.test(t) ? t : null
 }
@@ -46,10 +52,12 @@ const tenantFrom = (o: Record<string, any>): string | null => {
 export function eventToChange(event: StripeLikeEvent, planByPrice: Record<string, string>): BillingChange | null {
   const o = event.data.object
   const base = { eventId: event.id, type: event.type, created: new Date(event.created * 1000).toISOString() }
+  const contractorId = contractorFrom(o)
+  const extra = contractorId ? { contractorId } : {}
   switch (event.type) {
     case 'checkout.session.completed': {
       if (o.mode !== 'subscription') return null
-      return { ...base, tenantId: tenantFrom(o), customer: id(o.customer), subscription: id(o.subscription), patch: {} }
+      return { ...base, ...extra, tenantId: tenantFrom(o), customer: id(o.customer), subscription: id(o.subscription), patch: {} }
     }
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
@@ -70,14 +78,14 @@ export function eventToChange(event: StripeLikeEvent, planByPrice: Record<string
       }
       if (typeof o.cancel_at_period_end === 'boolean') patch.cancel_at_period_end = o.cancel_at_period_end
       if (!Object.keys(patch).length) return null
-      return { ...base, tenantId: tenantFrom(o), customer: id(o.customer), subscription: id(o.id), patch }
+      return { ...base, ...extra, tenantId: tenantFrom(o), customer: id(o.customer), subscription: id(o.id), patch }
     }
     case 'invoice.payment_failed':
     case 'invoice.paid':
     case 'invoice.payment_succeeded': {
       const subscription = id(o.subscription) ?? id(o.parent?.subscription_details?.subscription)
       if (!subscription) return null
-      return { ...base, tenantId: null, customer: id(o.customer), subscription, patch: { status: event.type === 'invoice.payment_failed' ? 'past_due' : 'active' } }
+      return { ...base, ...extra, tenantId: null, customer: id(o.customer), subscription, patch: { status: event.type === 'invoice.payment_failed' ? 'past_due' : 'active' } }
     }
     default:
       return null

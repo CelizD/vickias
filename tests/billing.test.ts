@@ -214,7 +214,9 @@ describe('resumen de plan y permisos', () => {
 
   it('los planes son visibles para quien inició sesión, y no para anónimos', async () => {
     await asUser(u.ana)
-    expect((await db.query<{ code: string }>(`SELECT code FROM public.plans ORDER BY sort_order`)).rows.map((r) => r.code)).toEqual(['trial', 'starter', 'growth', 'scale'])
+    expect((await db.query<{ code: string }>(`SELECT code FROM public.plans ORDER BY sort_order`)).rows.map((r) => r.code)).toEqual([
+      'trial', 'starter', 'growth', 'scale', 'contractor_trial', 'contractor_basic', 'contractor_pro',
+    ])
     await asUser(null)
     await expect(db.query(`SELECT * FROM public.plans`)).rejects.toThrow(/permission denied/)
   })

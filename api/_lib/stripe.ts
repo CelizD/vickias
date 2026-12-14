@@ -26,8 +26,9 @@ export function checkoutDeps(admin: NonNullable<ReturnType<typeof adminClient>>,
       return data?.role === 'admin'
     },
     async getPlan(code) {
-      const { data } = await admin.from('plans').select('purchasable, stripe_price_id').eq('code', code).maybeSingle()
-      return data
+      const { data } = await admin.from('plans').select('purchasable, stripe_price_id, audience').eq('code', code).maybeSingle()
+      if (!data || data.audience === 'contractor') return null
+      return { purchasable: data.purchasable, stripe_price_id: data.stripe_price_id }
     },
     async getSubscription(tenantId) {
       const { data } = await admin.from('subscriptions').select('stripe_customer_id, stripe_subscription_id, status, trial_ends_at').eq('tenant_id', tenantId).maybeSingle()
@@ -53,6 +54,66 @@ export function checkoutDeps(admin: NonNullable<ReturnType<typeof adminClient>>,
         line_items: [{ price: i.priceId, quantity: 1 }],
         client_reference_id: i.tenantId,
         subscription_data: { metadata: { tenant_id: i.tenantId }, ...(i.trialEnd ? { trial_end: i.trialEnd } : {}) },
+        success_url: i.successUrl,
+        cancel_url: i.cancelUrl,
+      })
+      if (!s.url) throw new Error('checkout sin url')
+      return s.url
+    },
+    async createPortal(customer, returnUrl) {
+      return (await stripe.billingPortal.sessions.create({ customer, return_url: returnUrl })).url
+    },
+    appUrl: resolveAppUrl(process.env.APP_URL),
+  }
+}
+
+export function contractorCheckoutDeps(admin: NonNullable<ReturnType<typeof adminClient>>, stripe: Stripe): CheckoutDeps {
+  return {
+    async getUserId(jwt) {
+      const { data, error } = await admin.auth.getUser(jwt)
+      return error || !data.user ? null : data.user.id
+    },
+    async isTenantAdmin(userId, contractorId) {
+      const { data } = await admin
+        .from('contractor_members')
+        .select('role, status')
+        .eq('contractor_id', contractorId)
+        .eq('user_id', userId)
+        .maybeSingle()
+      return data?.role === 'ext_admin' && data?.status === 'active'
+    },
+    async getPlan(code) {
+      const { data } = await admin.from('plans').select('purchasable, stripe_price_id, audience').eq('code', code).maybeSingle()
+      if (!data || data.audience !== 'contractor') return null
+      return { purchasable: data.purchasable, stripe_price_id: data.stripe_price_id }
+    },
+    async getSubscription(contractorId) {
+      const { data } = await admin
+        .from('contractor_subscriptions')
+        .select('stripe_customer_id, stripe_subscription_id, status, trial_ends_at')
+        .eq('contractor_id', contractorId)
+        .maybeSingle()
+      return data
+    },
+    async getTenantName(contractorId) {
+      const { data } = await admin.from('contractors').select('name').eq('id', contractorId).maybeSingle()
+      return data?.name ?? 'Contratista'
+    },
+    async createCustomer(contractorId, name) {
+      const c = await stripe.customers.create({ name, metadata: { contractor_id: contractorId } }, { idempotencyKey: `contractor-${contractorId}` })
+      return c.id
+    },
+    async saveCustomer(contractorId, customerId) {
+      const { error } = await admin.rpc('set_contractor_stripe_customer', { p_contractor: contractorId, p_customer: customerId })
+      if (error) throw new Error('set_contractor_stripe_customer')
+    },
+    async createCheckout(i) {
+      const s = await stripe.checkout.sessions.create({
+        mode: 'subscription',
+        customer: i.customer,
+        line_items: [{ price: i.priceId, quantity: 1 }],
+        metadata: { contractor_id: i.tenantId },
+        subscription_data: { metadata: { contractor_id: i.tenantId }, ...(i.trialEnd ? { trial_end: i.trialEnd } : {}) },
         success_url: i.successUrl,
         cancel_url: i.cancelUrl,
       })

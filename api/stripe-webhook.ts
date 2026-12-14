@@ -48,6 +48,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       res.status(200).json({ ignored: true })
       return
     }
+    let isContractor = Boolean(change.contractorId)
+    if (!isContractor && !change.tenantId && (change.subscription || change.customer)) {
+      const q = change.subscription
+        ? await admin.from('contractor_subscriptions').select('contractor_id').eq('stripe_subscription_id', change.subscription).maybeSingle()
+        : await admin.from('contractor_subscriptions').select('contractor_id').eq('stripe_customer_id', change.customer!).maybeSingle()
+      if (q.data?.contractor_id) isContractor = true
+    }
+    if (isContractor) {
+      const { data, error } = await admin.rpc('apply_contractor_billing_event', {
+        p_event_id: change.eventId,
+        p_type: change.type,
+        p_created: change.created,
+        p_contractor: change.contractorId ?? null,
+        p_customer: change.customer,
+        p_subscription: change.subscription,
+        p_patch: change.patch,
+      })
+      if (error) throw new Error('apply_contractor_billing_event')
+      res.status(200).json({ outcome: data })
+      return
+    }
     const { data, error } = await admin.rpc('apply_billing_event', {
       p_event_id: change.eventId,
       p_type: change.type,

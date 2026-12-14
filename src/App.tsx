@@ -82,7 +82,9 @@ function Home() {
   const data = ctx.data
   const notice = <InvitationNotice onAccepted={ctx.reload} />
   if (data && data.tenants.length > 0) return <>{notice}<PanelPage memberships={data.tenants} /></>
-  if (data && data.externals.length > 0) return <>{notice}<PortalPage memberships={data.externals} /></>
+  if (data && (data.externals.length > 0 || (data.contractors?.length ?? 0) > 0)) {
+    return <>{notice}<PortalPage memberships={data.externals} contractors={data.contractors} onReloadContext={ctx.reload} /></>
+  }
   return <>{notice}<OnboardingPage onDone={ctx.reload} /></>
 }
 

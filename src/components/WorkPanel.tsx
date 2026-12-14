@@ -7,10 +7,13 @@ import { performAction, useWorkQueue } from '../lib/workActions'
 import { ErrorNote } from './Shell'
 import { WorkPermits } from './WorkPermits'
 import {
-  assignWork, cancelWork, createWorkRequest, currentPosition, evidenceUrl, listWorkRequests, reviewWork,
-  workAssignees, workDetail,
+  acceptWorkOffer, assignWork, cancelWork, createWorkRequest, currentPosition, declineWorkOffer, evidenceUrl,
+  listMultiTenantWorkRequests, listWorkRequests, reviewWork, workAssignees, workDetail,
 } from '../lib/api'
-import { WORK_PRIORITY_LABEL, WORK_STATUS_LABEL, type WorkPriority, type WorkRequest } from '../lib/types'
+import {
+  MAINTENANCE_KIND_LABEL, OFFER_STATUS_LABEL, WORK_PRIORITY_LABEL, WORK_STATUS_LABEL,
+  type ExternalMembership, type MaintenanceKind, type WorkPriority, type WorkRequest,
+} from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
 export type WorkRole = 'staff_manage' | 'staff_view' | 'ext_admin' | 'ext_technician' | 'ext_viewer'
@@ -18,9 +21,12 @@ export type WorkRole = 'staff_manage' | 'staff_view' | 'ext_admin' | 'ext_techni
 const TONE: Record<string, string> = { completed: 'ok', canceled: 'bad', rework: 'bad', submitted: 'warn', in_progress: '', assigned: '', open: 'warn' }
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '—')
 const EVENT_LABEL: Record<string, string> = {
-  created: 'Solicitud creada', assigned: 'Asignada', check_in: 'Entrada registrada', check_out: 'Salida registrada', evidence: 'Evidencia agregada',
+  created: 'Solicitud creada', offer_accepted: 'Orden aceptada', offer_declined: 'Orden rechazada',
+  assigned: 'Asignada', check_in: 'Entrada registrada', check_out: 'Salida registrada', evidence: 'Evidencia agregada',
   report_submitted: 'Reporte enviado', review_approved: 'Aprobado', review_rejected: 'Corrección solicitada', canceled: 'Cancelada',
 }
+
+type WorkFilter = 'all' | 'pending' | 'preventive' | 'corrective'
 
 interface Props {
   tenantId: string
@@ -28,12 +34,24 @@ interface Props {
   companies: Array<{ id: string; name: string }>
   /** Para personas externas: su propio registro de miembro (para saber qué trabajos son suyos). */
   myMemberId?: string
+  /** Si el contratista atiende a varios clientes, permite ver todas sus órdenes juntas. */
+  allMemberships?: ExternalMembership[]
 }
 
-export function WorkPanel({ tenantId, role, companies, myMemberId }: Props) {
+export function WorkPanel({ tenantId, role, companies, myMemberId, allMemberships }: Props) {
   const { session } = useAuth()
   const userId = session?.user.id
-  const list = useAsync(() => listWorkRequests(tenantId), [tenantId])
+  const multiClient = Boolean(allMemberships && allMemberships.length > 1)
+  const [scopeAll, setScopeAll] = useState(false)
+  const [filter, setFilter] = useState<WorkFilter>('all')
+  const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list')
+  const list = useAsync(
+    () =>
+      scopeAll && allMemberships && allMemberships.length > 1
+        ? listMultiTenantWorkRequests(allMemberships.map((m) => m.tenant))
+        : listWorkRequests(tenantId),
+    [tenantId, scopeAll, allMemberships?.length],
+  )
   const queue = useWorkQueue(userId)
   const [creating, setCreating] = useState(false)
   const pendingCount = queue.items.length
@@ -46,57 +64,155 @@ export function WorkPanel({ tenantId, role, companies, myMemberId }: Props) {
   }, [pendingCount])
   const [openId, setOpenId] = useState<string | null>(null)
   const items = list.data ?? []
+  const filtered = items.filter((w) => {
+    if (filter === 'pending') return w.offer_status === 'pending' && w.status !== 'canceled' && w.status !== 'completed'
+    if (filter === 'preventive') return w.maintenance_kind === 'preventive'
+    if (filter === 'corrective') return w.maintenance_kind === 'corrective'
+    return true
+  })
+  const pendingOfferCount = items.filter((w) => w.offer_status === 'pending' && w.status !== 'canceled' && w.status !== 'completed').length
   const open = items.find((w) => w.id === openId) ?? null
 
   if (open) {
-    return <WorkDetail key={open.id} work={open} tenantId={tenantId} role={role} myMemberId={myMemberId} userId={userId} queue={queue} onBack={() => setOpenId(null)} onChanged={list.reload} />
+    const openMember = scopeAll && allMemberships
+      ? allMemberships.find((m) => m.tenant.id === open.tenant_id && m.company.id === open.external_company_id)
+      : undefined
+    return (
+      <WorkDetail
+        key={open.id}
+        work={open}
+        tenantId={open.tenant_id ?? tenantId}
+        role={openMember?.role ?? role}
+        myMemberId={openMember?.id ?? myMemberId}
+        userId={userId}
+        queue={queue}
+        onBack={() => setOpenId(null)}
+        onChanged={list.reload}
+      />
+    )
   }
+
+  const byDate = new Map<string, WorkRequest[]>()
+  if (viewMode === 'calendar') {
+    for (const w of filtered) {
+      const k = w.due_on ?? 'Sin fecha programada'
+      byDate.set(k, [...(byDate.get(k) ?? []), w])
+    }
+  }
+  const calendarKeys = [...byDate.keys()].sort((a, b) => {
+    if (a === 'Sin fecha programada') return 1
+    if (b === 'Sin fecha programada') return -1
+    return a.localeCompare(b)
+  })
+
+  const renderItem = (w: WorkRequest) => (
+    <li key={w.id} className={`work-item st-${w.status}`}>
+      <span>
+        <button className="btn link" onClick={() => setOpenId(w.id)}>
+          <strong>{w.title}</strong>
+        </button>{' '}
+        <span className="muted">
+          {w.tenant_name ? `${w.tenant_name} · ` : ''}
+          {w.company_name}
+          {w.equipment_label ? ` · ${w.equipment_label}` : ''}
+          {w.assignee_name ? ` · ${w.assignee_name}` : ''}
+          {w.due_on ? ` · ${w.due_on}` : ''}
+        </span>
+      </span>
+      <span>
+        {w.maintenance_kind && w.maintenance_kind !== 'general' && (
+          <><span className="badge">{MAINTENANCE_KIND_LABEL[w.maintenance_kind]}</span>{' '}</>
+        )}
+        {w.offer_status === 'pending' && w.status !== 'canceled' && (
+          <><span className="badge warn">{OFFER_STATUS_LABEL.pending}</span>{' '}</>
+        )}
+        {w.offer_status === 'declined' && (
+          <><span className="badge bad">{OFFER_STATUS_LABEL.declined}</span>{' '}</>
+        )}
+        {w.priority !== 'normal' && <><span className="badge warn">{WORK_PRIORITY_LABEL[w.priority]}</span>{' '}</>}
+        <span className={`badge ${TONE[w.status]}`}>{WORK_STATUS_LABEL[w.status]}</span>
+      </span>
+    </li>
+  )
+
   return (
     <section>
       <SyncStatus queue={queue} />
       <div className="row between">
         <h2>Trabajos</h2>
-        {role === 'staff_manage' && (
-          <button className="btn" onClick={() => setCreating(!creating)}>
-            {creating ? 'Cerrar' : 'Nueva solicitud'}
+        <div className="row">
+          {multiClient && (
+            <button type="button" className="btn ghost" onClick={() => setScopeAll((v) => !v)}>
+              {scopeAll ? 'Solo este cliente' : 'Todos los clientes'}
+            </button>
+          )}
+          <button type="button" className="btn ghost" onClick={() => setViewMode((v) => (v === 'list' ? 'calendar' : 'list'))}>
+            {viewMode === 'list' ? 'Calendario' : 'Lista'}
+          </button>
+          {role === 'staff_manage' && (
+            <button className="btn" onClick={() => setCreating(!creating)}>
+              {creating ? 'Cerrar' : 'Nueva solicitud'}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="tabs" role="tablist" aria-label="Filtrar trabajos">
+        <button type="button" role="tab" aria-selected={filter === 'all'} className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>
+          Todos ({items.length})
+        </button>
+        {pendingOfferCount > 0 && (
+          <button type="button" role="tab" aria-selected={filter === 'pending'} className={filter === 'pending' ? 'active' : ''} onClick={() => setFilter('pending')}>
+            Por aceptar ({pendingOfferCount})
           </button>
         )}
+        <button type="button" role="tab" aria-selected={filter === 'preventive'} className={filter === 'preventive' ? 'active' : ''} onClick={() => setFilter('preventive')}>
+          Preventivo
+        </button>
+        <button type="button" role="tab" aria-selected={filter === 'corrective'} className={filter === 'corrective' ? 'active' : ''} onClick={() => setFilter('corrective')}>
+          Correctivo
+        </button>
       </div>
       <ErrorNote message={list.error} />
       {creating && <CreateForm companies={companies} onDone={() => { setCreating(false); list.reload() }} />}
-      {!list.loading && items.length === 0 && <p className="muted">Aún no hay trabajos.</p>}
-      <ul className="list">
-        {items.map((w) => (
-          <li key={w.id} className={`work-item st-${w.status}`}>
-            <span>
-              <button className="btn link" onClick={() => setOpenId(w.id)}>
-                <strong>{w.title}</strong>
-              </button>{' '}
-              <span className="muted">{w.company_name}{w.assignee_name ? ` · ${w.assignee_name}` : ''}</span>
-            </span>
-            <span>
-              {w.priority !== 'normal' && <span className="badge warn">{WORK_PRIORITY_LABEL[w.priority]}</span>}{' '}
-              <span className={`badge ${TONE[w.status]}`}>{WORK_STATUS_LABEL[w.status]}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      {!list.loading && filtered.length === 0 && <p className="muted">Aún no hay trabajos.</p>}
+      {viewMode === 'list' ? (
+        <ul className="list">{filtered.map(renderItem)}</ul>
+      ) : (
+        calendarKeys.map((dateKey) => (
+          <div key={dateKey} className="card">
+            <h3>{dateKey}</h3>
+            <ul className="list">{(byDate.get(dateKey) ?? []).map(renderItem)}</ul>
+          </div>
+        ))
+      )}
     </section>
   )
 }
 
 function CreateForm({ companies, onDone }: { companies: Array<{ id: string; name: string }>; onDone: () => void }) {
-  const [f, setF] = useState({ companyId: companies[0]?.id ?? '', title: '', description: '', location: '', priority: 'normal' as WorkPriority, dueOn: '', checklist: '', ref: '' })
+  const [f, setF] = useState({
+    companyId: companies[0]?.id ?? '', title: '', description: '', location: '',
+    priority: 'normal' as WorkPriority, maintenanceKind: 'general' as MaintenanceKind, equipmentLabel: '',
+    dueOn: '', checklist: '', ref: '', offerPending: false,
+  })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const companyId = f.companyId || companies[0]?.id || ''
-  const set = (k: keyof typeof f, v: string) => setF({ ...f, [k]: v })
+  const set = (k: keyof typeof f, v: string | boolean) => setF({ ...f, [k]: v })
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      await createWorkRequest({ ...f, companyId, dueOn: f.dueOn || null, checklist: f.checklist.split('\n').map((x) => x.trim()).filter(Boolean) })
+      await createWorkRequest({
+        companyId, title: f.title, description: f.description, location: f.location,
+        priority: f.priority, dueOn: f.dueOn || null,
+        checklist: f.checklist.split('\n').map((x) => x.trim()).filter(Boolean),
+        ref: f.ref,
+        maintenanceKind: f.maintenanceKind,
+        equipmentLabel: f.equipmentLabel,
+        offerPending: f.offerPending,
+      })
       onDone()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error')
@@ -109,12 +225,23 @@ function CreateForm({ companies, onDone }: { companies: Array<{ id: string; name
       <ErrorNote message={error} />
       <label>Empresa externa <select value={companyId} onChange={(e) => set('companyId', e.target.value)}>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       <label>Título <input required minLength={3} maxLength={160} value={f.title} onChange={(e) => set('title', e.target.value)} /></label>
+      <label>
+        Tipo de mantenimiento
+        <select value={f.maintenanceKind} onChange={(e) => set('maintenanceKind', e.target.value)}>
+          {(Object.keys(MAINTENANCE_KIND_LABEL) as MaintenanceKind[]).map((k) => <option key={k} value={k}>{MAINTENANCE_KIND_LABEL[k]}</option>)}
+        </select>
+      </label>
+      <label>Equipo (opcional) <input maxLength={260} placeholder="Ej. COMP-01 Compresor principal" value={f.equipmentLabel} onChange={(e) => set('equipmentLabel', e.target.value)} /></label>
       <label>Descripción <textarea maxLength={4000} value={f.description} onChange={(e) => set('description', e.target.value)} /></label>
       <label>Lugar <input maxLength={200} value={f.location} onChange={(e) => set('location', e.target.value)} /></label>
       <label>Prioridad <select value={f.priority} onChange={(e) => set('priority', e.target.value)}>{(Object.keys(WORK_PRIORITY_LABEL) as WorkPriority[]).map((p) => <option key={p} value={p}>{WORK_PRIORITY_LABEL[p]}</option>)}</select></label>
       <label>Fecha límite <input type="date" value={f.dueOn} onChange={(e) => set('dueOn', e.target.value)} /></label>
       <label>Puntos a revisar (uno por línea) <textarea value={f.checklist} onChange={(e) => set('checklist', e.target.value)} /></label>
       <label>Referencia (orden o folio) <input maxLength={100} value={f.ref} onChange={(e) => set('ref', e.target.value)} /></label>
+      <label className="inline">
+        <input type="checkbox" checked={f.offerPending} onChange={(e) => set('offerPending', e.target.checked)} />
+        Pedir confirmación del contratista (aceptar o rechazar)
+      </label>
       <button className="btn" disabled={busy}>Crear solicitud</button>
     </form>
   )
@@ -178,9 +305,25 @@ function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onB
     <section>
       <button className="btn ghost" onClick={onBack}>← Volver</button>
       <div className="card work-head">
-      <h2>{w.title} <span className={`badge ${TONE[w.status]}`}>{WORK_STATUS_LABEL[w.status]}</span></h2>
-      <p className="muted">{w.company_name}{w.location ? ` · ${w.location}` : ''}{w.external_ref ? ` · ${w.external_ref}` : ''}{w.due_on ? ` · límite ${w.due_on}` : ''}</p>
+      <h2>
+        {w.title}{' '}
+        {w.maintenance_kind && w.maintenance_kind !== 'general' && <><span className="badge">{MAINTENANCE_KIND_LABEL[w.maintenance_kind]}</span>{' '}</>}
+        {w.offer_status === 'pending' && w.status !== 'canceled' && <><span className="badge warn">{OFFER_STATUS_LABEL.pending}</span>{' '}</>}
+        {w.offer_status === 'declined' && <><span className="badge bad">{OFFER_STATUS_LABEL.declined}</span>{' '}</>}
+        <span className={`badge ${TONE[w.status]}`}>{WORK_STATUS_LABEL[w.status]}</span>
+      </h2>
+      <p className="muted">
+        {w.tenant_name ? `${w.tenant_name} · ` : ''}
+        {w.company_name}
+        {w.equipment_label ? ` · Equipo: ${w.equipment_label}` : ''}
+        {w.location ? ` · ${w.location}` : ''}
+        {w.external_ref ? ` · ${w.external_ref}` : ''}
+        {w.due_on ? ` · límite ${w.due_on}` : ''}
+      </p>
       {w.description && <p>{w.description}</p>}
+      {w.offer_status === 'declined' && w.declined_reason && (
+        <p className="banner bad" role="status">Orden rechazada: {w.declined_reason}</p>
+      )}
       {w.checklist.length > 0 && <ul className="checklist">{w.checklist.map((c, i) => <li key={i}>{c}</li>)}</ul>}
       <p className="facts">Asignado a: <strong>{w.assignee_name ?? 'nadie todavía'}</strong> · Entrada: {fmt(w.check_in_at)} · Salida: {fmt(w.check_out_at)}</p>
       </div>
@@ -188,6 +331,15 @@ function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onB
       {notice && <p className="banner warn" role="status">{notice}</p>}
       <SyncStatus queue={queue} />
       {view.pending.filter((p) => p.kind === 'evidence').length > 0 && <p className="muted">{view.pending.filter((p) => p.kind === 'evidence').length} evidencia(s) esperando para subir.</p>}
+
+      {w.offer_status === 'pending' && w.status !== 'completed' && w.status !== 'canceled' && (role === 'ext_admin' || role === 'ext_technician') && (
+        <OfferResponseBox
+          busy={busy}
+          canDecline={role === 'ext_admin'}
+          onAccept={() => act(() => acceptWorkOffer(w.id))}
+          onDecline={(reason) => act(() => declineWorkOffer(w.id, reason))}
+        />
+      )}
 
       {canAssign && <AssignBox work={w} busy={busy} onAssign={(m) => act(() => assignWork(w.id, m))} />}
 
@@ -365,6 +517,46 @@ function CancelBox({ busy, onCancel }: { busy: boolean; onCancel: (note: string)
     <div className="card">
       <input aria-label="Motivo de cancelación" placeholder="Motivo" value={note} onChange={(e) => setNote(e.target.value)} />{' '}
       <button className="btn" disabled={busy || note.trim().length < 3} onClick={() => onCancel(note)}>Confirmar cancelación</button>
+    </div>
+  )
+}
+
+function OfferResponseBox({
+  busy,
+  canDecline,
+  onAccept,
+  onDecline,
+}: {
+  busy: boolean
+  canDecline: boolean
+  onAccept: () => void
+  onDecline: (reason: string) => void
+}) {
+  const [declining, setDeclining] = useState(false)
+  const [reason, setReason] = useState('')
+  return (
+    <div className="card">
+      <h3>Orden ofrecida</h3>
+      <p className="muted">Confirma si tu equipo puede atender esta orden de mantenimiento.</p>
+      {!declining ? (
+        <div className="row">
+          <button type="button" className="btn" disabled={busy} onClick={onAccept}>Aceptar orden</button>
+          {canDecline && (
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => setDeclining(true)}>Rechazar</button>
+          )}
+        </div>
+      ) : (
+        <div className="form">
+          <label>
+            Motivo del rechazo
+            <input aria-label="Motivo del rechazo" placeholder="Ej. Sin disponibilidad esta semana" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          <div className="row">
+            <button type="button" className="btn" disabled={busy || reason.trim().length < 3} onClick={() => onDecline(reason)}>Confirmar rechazo</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => setDeclining(false)}>Volver</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
