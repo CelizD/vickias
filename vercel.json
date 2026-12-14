@@ -60,6 +60,11 @@
       ]
     }
   ],
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 60
+    }
+  },
   "rewrites": [
     {
       "source": "/((?!api/).*)",
@@ -70,10 +75,6 @@
     {
       "path": "/api/cron/document-alerts",
       "schedule": "0 13 * * *"
-    },
-    {
-      "path": "/api/cron/send-notifications",
-      "schedule": "0 14 * * *"
     },
     {
       "path": "/api/cron/retention",

@@ -65,10 +65,14 @@ describe('adjuntos (UI)', () => {
   })
   it('descarga abriendo la URL temporal en otra pestaña sin opener', async () => {
     a.attachmentUrl.mockResolvedValue('https://signed/url')
-    const w = vi.spyOn(window, 'open').mockReturnValue(null)
+    const fakeTab = { opener: window, location: { href: '' }, close: vi.fn() }
+    const w = vi.spyOn(window, 'open').mockReturnValue(fakeTab as unknown as Window)
     render(<Attachments tenantId="t1" type="invoice" entityId="i1" canAdd />)
     fireEvent.click(await open())
-    await waitFor(() => expect(w).toHaveBeenCalledWith('https://signed/url', '_blank', 'noopener'))
+    await waitFor(() => expect(fakeTab.location.href).toBe('https://signed/url'))
+    expect(w).toHaveBeenCalledWith('about:blank', '_blank')
+    expect(fakeTab.opener).toBeNull()
+    expect(a.listAttachments).toHaveBeenCalledTimes(1)
   })
   it('muestra el error si no se puede listar o abrir', async () => {
     a.listAttachments.mockRejectedValue(new Error('Sin acceso'))

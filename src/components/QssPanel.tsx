@@ -121,7 +121,7 @@ function ConnectForm({ busy, onConnect }: { busy: boolean; onConnect: (v: { base
       <label>Dirección de QSS <input required placeholder="https://qss.miempresa.com" value={f.baseUrl} onChange={(e) => setF({ ...f, baseUrl: e.target.value })} /></label>
       <label>Clave API <input required type="password" autoComplete="off" placeholder="qss_live_…" value={f.apiKey} onChange={(e) => setF({ ...f, apiKey: e.target.value })} /></label>
       <label>Secreto del webhook <input required type="password" autoComplete="off" placeholder="whsec_…" value={f.webhookSecret} onChange={(e) => setF({ ...f, webhookSecret: e.target.value })} /></label>
-      <label className="inline"><input type="checkbox" checked={f.writeback} onChange={(e) => setF({ ...f, writeback: e.target.checked })} /> Avisar a QSS cuando el externo inicie y cuando se apruebe el trabajo (requiere clave de escritura)</label>
+      <label className="inline"><input type="checkbox" checked={f.writeback} onChange={(e) => setF({ ...f, writeback: e.target.checked })} /> Avisar a QSS cuando el contratista externo acepte, rechace, inicie o complete la orden (requiere clave de escritura)</label>
       <button className="btn" disabled={busy}>{busy ? 'Probando conexión…' : 'Conectar'}</button>
     </form>
   )

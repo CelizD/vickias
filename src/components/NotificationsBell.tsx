@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getEmailEnabled, listNotifications, markNotificationsRead, setEmailEnabled } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { disablePush, enablePush, pushState, type PushState } from '../lib/push'
 import type { AppNotification } from '../lib/types'
+import { BellIcon } from './Icons'
 
 export type NavTarget = 'messages' | 'announcements' | 'documents' | 'work'
 
@@ -13,6 +14,7 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
   const [items, setItems] = useState<AppNotification[]>([])
   const [open, setOpen] = useState(false)
   const [emailOn, setEmailOn] = useState(true)
+  const wrapRef = useRef<HTMLDivElement>(null)
 
   const refresh = useCallback(() => {
     listNotifications()
@@ -30,19 +32,34 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
     if (open && userId) void getEmailEnabled(userId).then(setEmailOn).catch(() => undefined)
   }, [open, userId])
 
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const onClick = (e: MouseEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false) }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onClick)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onClick)
+    }
+  }, [open])
+
   const unread = items.filter((n) => !n.read_at)
 
   return (
-    <div className="bell">
+    <div className="bell" ref={wrapRef}>
       <button
-        className="btn ghost"
+        type="button"
+        className="icon-btn bell-btn"
         aria-label={`Notificaciones${unread.length ? `, ${unread.length} sin leer` : ''}`}
+        aria-expanded={open}
         onClick={() => {
           setOpen(!open)
           if (!open) refresh()
         }}
       >
-        🔔{unread.length > 0 && <span className="count">{unread.length > 9 ? '9+' : unread.length}</span>}
+        <BellIcon size={20} />
+        {unread.length > 0 && <span className="count">{unread.length > 9 ? '9+' : unread.length}</span>}
       </button>
       {open && (
         <div className="bell-panel" role="dialog" aria-label="Notificaciones">
@@ -51,7 +68,7 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
             {unread.length > 0 && (
               <button
                 className="btn link"
-                onClick={() => void markNotificationsRead(unread.map((n) => n.id)).then(refresh)}
+                onClick={() => void markNotificationsRead(unread.map((n) => n.id)).then(refresh).catch(() => undefined)}
               >
                 Marcar todo como leído
               </button>
@@ -64,7 +81,7 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
                 <button
                   className="btn link"
                   onClick={() => {
-                    void markNotificationsRead([n.id]).then(refresh)
+                    void markNotificationsRead([n.id]).then(refresh).catch(() => undefined)
                     setOpen(false)
                     onNavigate(n.target)
                   }}
@@ -82,8 +99,9 @@ export function NotificationsBell({ onNavigate }: { onNavigate: (target: NavTarg
                 type="checkbox"
                 checked={emailOn}
                 onChange={(e) => {
-                  setEmailOn(e.target.checked)
-                  void setEmailEnabled(userId, e.target.checked)
+                  const next = e.target.checked
+                  setEmailOn(next)
+                  void setEmailEnabled(userId, next).catch(() => setEmailOn(!next))
                 }}
               />
               Recibir también por correo

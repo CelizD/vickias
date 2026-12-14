@@ -13,35 +13,60 @@ import { SupportPanel } from '../components/SupportPanel'
 import { IncidentsPanel } from '../components/IncidentsPanel'
 import { ContractsPanel } from '../components/ContractsPanel'
 import { BillingDocsPanel } from '../components/BillingDocsPanel'
+import { ContractorBillingPanel } from '../components/ContractorBillingPanel'
 import { InviteBox } from '../components/InviteBox'
+import { NavIcon } from '../components/Icons'
 import { ErrorNote, Shell } from '../components/Shell'
 import { TechnicianCard } from '../components/TechnicianCard'
 import { listExternalPeople, listInvitations, revokeInvitation, setExternalMemberStatus } from '../lib/api'
-import { EXT_ROLE_LABEL, type ExternalMembership } from '../lib/types'
+import { EXT_ROLE_LABEL, type ContractorMembership, type ExternalMembership } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
-type Tab = 'comunicados' | 'trabajos' | 'turnos' | 'mensajes' | 'documentos' | 'seguridad' | 'incidentes' | 'contratos' | 'facturas' | 'evaluaciones' | 'equipo' | 'soporte'
+type Tab = 'comunicados' | 'trabajos' | 'turnos' | 'mensajes' | 'documentos' | 'seguridad' | 'incidentes' | 'contratos' | 'facturas' | 'evaluaciones' | 'equipo' | 'plan' | 'soporte'
 const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcements: 'comunicados', documents: 'documentos', work: 'trabajos' }
 
-/** Portal de la persona externa: comunicados, mensajes, documentos y, si es responsable, su equipo. */
-export function PortalPage({ memberships }: { memberships: ExternalMembership[] }) {
+/** Portal de la persona externa: comunicados, mensajes, documentos, órdenes de mantenimiento y plan contratista. */
+export function PortalPage({
+  memberships,
+  contractors = [],
+  onReloadContext,
+}: {
+  memberships: ExternalMembership[]
+  contractors?: ContractorMembership[]
+  onReloadContext?: () => void
+}) {
   const [index, setIndex] = useState(0)
   const [tab, setTab] = useState<Tab>(() => {
     const t = consumeOpenParam(['messages', 'announcements', 'documents', 'work'] as const)
     return t ? FROM_TARGET[t] : 'comunicados'
   })
+  const contractor = contractors[0] ?? null
+
+  if (memberships.length === 0 && contractor) {
+    return (
+      <Shell title={contractor.contractor.name} subtitle="Portal de contratista" section="Mi plan" guide="external">
+        <p className="banner warn" role="status">
+          Tu cuenta contratista está lista. Cuando una empresa cliente te invite por correo, aparecerá aquí y podrás gestionar sus órdenes de mantenimiento.
+        </p>
+        <ContractorBillingPanel contractor={contractor} memberships={[]} onCreated={onReloadContext} />
+      </Shell>
+    )
+  }
+
   const m = memberships[Math.min(index, memberships.length - 1)]
   const isLead = m.role === 'ext_admin'
   const canWrite = m.role === 'ext_admin' || m.role === 'ext_technician'
+  const showPlan = isLead || Boolean(contractor)
   const L: Record<Tab, string> = {
     comunicados: 'Comunicados', trabajos: 'Trabajos', turnos: 'Turnos', mensajes: 'Mensajes', documentos: 'Documentos', seguridad: 'Seguridad',
-    incidentes: 'Incidentes', contratos: 'Contratos', facturas: 'Cotizaciones y facturas', evaluaciones: 'Evaluaciones', equipo: 'Mi equipo', soporte: 'Soporte',
+    incidentes: 'Incidentes', contratos: 'Contratos', facturas: 'Cotizaciones y facturas', evaluaciones: 'Evaluaciones', equipo: 'Mi equipo',
+    plan: 'Mi plan', soporte: 'Soporte',
   }
   const groups: Array<[string, Tab[]]> = [
     ['Mi trabajo', ['trabajos', 'turnos', 'seguridad', 'incidentes']],
     ['Documentos y pagos', ['documentos', ...(isLead ? (['contratos', 'facturas'] as Tab[]) : [])]],
     ['Comunicación', ['comunicados', 'mensajes']],
-    ['Mi empresa', [...(isLead ? (['evaluaciones', 'equipo'] as Tab[]) : []), 'soporte']],
+    ['Mi empresa', [...(isLead ? (['evaluaciones', 'equipo'] as Tab[]) : []), ...(showPlan ? (['plan'] as Tab[]) : []), 'soporte']],
   ]
 
   const nav = (
@@ -49,18 +74,31 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {groups.map(([group, keys]) => [
         <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
         ...keys.map((key) => (
-          <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>{L[key]}</button>
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? 'active' : ''}
+            aria-current={tab === key ? 'page' : undefined}
+            onClick={() => setTab(key)}
+          >
+            <NavIcon name={key} />
+            <span>{L[key]}</span>
+          </button>
         )),
       ])}
     </nav>
   )
 
+  const quickNav = (['comunicados','trabajos','mensajes','documentos'] as Tab[]).map((key) => ({ key, label: L[key], active: tab === key, onSelect: () => setTab(key) }))
+
   return (
     <Shell
       guide="external"
       nav={nav}
-      title={m.company.name}
+      quickNav={quickNav}
+      title={contractor ? contractor.contractor.name : m.company.name}
       subtitle={`Trabajas con ${m.tenant.name}`}
+      section={L[tab]}
       right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
     >
       <div className="portal-head">
@@ -73,7 +111,16 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {memberships.length > 1 && (
         <label className="inline">
           Cliente:{' '}
-          <select value={index} onChange={(e) => setIndex(Number(e.target.value))}>
+          <select
+            value={index}
+            onChange={(e) => {
+              const next = Number(e.target.value)
+              setIndex(next)
+              if (memberships[next]?.role !== 'ext_admin' && (tab === 'facturas' || tab === 'contratos' || tab === 'evaluaciones' || tab === 'equipo')) {
+                setTab('comunicados')
+              }
+            }}
+          >
             {memberships.map((x, i) => (
               <option key={x.id} value={i}>
                 {x.tenant.name} · {x.company.name}
@@ -87,7 +134,9 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
         <AnnouncementsPanel key={`a-${m.id}`} tenantId={m.tenant.id} mode="external" canPublish={false} canAck={canWrite} companies={[m.company]} />
       )}
       {tab === 'soporte' && <SupportPanel key={`s-${m.id}`} tenantId={m.tenant.id} />}
-      {tab === 'trabajos' && <WorkPanel key={`w-${m.id}`} tenantId={m.tenant.id} role={m.role} companies={[m.company]} myMemberId={m.id} />}
+      {tab === 'trabajos' && (
+        <WorkPanel key={`w-${m.id}`} tenantId={m.tenant.id} role={m.role} companies={[m.company]} myMemberId={m.id} allMemberships={memberships} />
+      )}
       {tab === 'turnos' && (
         <ScheduleTab key={`h-${m.id}`} tenantId={m.tenant.id} mode={isLead ? 'lead' : m.role === 'ext_technician' ? 'self' : 'viewer'} companyId={m.company.id} companies={[m.company]} selfMemberId={m.id} />
       )}
@@ -109,6 +158,7 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
       {tab === 'contratos' && isLead && <ContractsPanel key={`c-${m.id}`} tenantId={m.tenant.id} canManage={false} companies={[m.company]} />}
       {tab === 'evaluaciones' && isLead && <RatingsPanel key={`r-${m.id}`} tenantId={m.tenant.id} canManage={false} />}
       {tab === 'equipo' && isLead && <TeamSection key={`t-${m.id}`} membership={m} />}
+      {tab === 'plan' && showPlan && <ContractorBillingPanel contractor={contractor} memberships={memberships} onCreated={onReloadContext} />}
       </section>
     </Shell>
   )

@@ -214,7 +214,7 @@ describe('instalación', () => {
     await asSuperuser(db)
     const r = await q<{ proname: string }>(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.prokind = 'f' and has_function_privilege('anon', p.oid, 'EXECUTE') order by 1`)
-    expect(r.map((x) => x.proname)).toEqual(['enforce_mfa', 'handle_new_user', 'has_tenant_role', 'invitation_preview', 'is_tenant_member', 'protect_last_admin', 'touch_updated_at'])
+    expect(r.map((x) => x.proname)).toEqual(['enforce_mfa', 'handle_new_user', 'has_tenant_role', 'invitation_preview', 'is_tenant_member', 'touch_updated_at'])
     expect(readFileSync(join(__dirname, '..', 'supabase', 'verificar.sql'), 'utf8')).toContain('enforce_mfa')
   })
   const sql = readFileSync(join(__dirname, '..', 'supabase', 'migrations', '20261213000019_mfa.sql'), 'utf8')

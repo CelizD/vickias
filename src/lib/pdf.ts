@@ -12,12 +12,12 @@ export interface PdfReportInput {
 }
 
 const REPLACEMENTS: Record<string, string> = {
-  '‘': "'", '’': "'", '“': '"', '”': '"', '–': '-', '—': '-', '…': '...', '→': '->', '←': '<-', '•': '*', ' ': ' ', '​': '',
+  '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"', '\u2013': '-', '\u2014': '-', '\u2026': '...', '\u2192': '->', '\u2190': '<-', '\u2022': '*', '\u20ac': 'EUR', '\u00a0': ' ', '\u200b': '',
 }
 
 /** Las fuentes estándar de PDF cubren el español (Latin-1); lo demás se sustituye para no corromper el documento. */
 export function pdfSafe(v: CsvValue): string {
-  const text = v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(v)
+  const text = v === null || v === undefined ? '' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : typeof v === 'number' ? (Number.isFinite(v) ? String(v) : '') : String(v)
   let out = ''
   for (const ch of text.normalize('NFC')) {
     const code = ch.codePointAt(0) ?? 0
@@ -83,5 +83,5 @@ export function downloadBlob(filename: string, blob: Blob): void {
   document.body.appendChild(a)
   a.click()
   a.remove()
-  URL.revokeObjectURL(url)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

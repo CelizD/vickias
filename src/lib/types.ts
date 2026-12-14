@@ -29,9 +29,24 @@ export interface ExternalMembership {
   tenant: { id: string; name: string }
   company: { id: string; name: string }
 }
+export interface ContractorMembership {
+  id: string
+  role: ExtRole
+  contractor: { id: string; name: string; slug: string; tax_id: string }
+}
+export interface ContractorLink {
+  id: string
+  tenant_id: string
+  contractor_id: string
+  external_company_id: string | null
+  status: 'invited' | 'active' | 'paused' | 'revoked'
+  tenant_name?: string
+  company_name?: string
+}
 export interface UserContext {
   tenants: TenantMembership[]
   externals: ExternalMembership[]
+  contractors?: ContractorMembership[]
 }
 
 export interface ExternalCompany {
@@ -185,11 +200,30 @@ export interface BillingOverview {
   has_billing: boolean
 }
 
+export interface ContractorBillingOverview {
+  plan_code: string
+  plan_name: string
+  status: 'trialing' | 'active' | 'past_due' | 'canceled' | 'suspended'
+  access: 'full' | 'restricted'
+  trial_ends_at: string | null
+  current_period_end: string | null
+  grace_ends_at: string | null
+  cancel_at_period_end: boolean
+  max_technicians: number
+  used_technicians: number
+  max_clients: number
+  used_clients: number
+  can_manage: boolean
+  has_billing: boolean
+}
+
 export interface PlanInfo {
   code: string
   name: string
   max_externals: number
   purchasable: boolean
+  audience?: 'tenant' | 'contractor'
+  max_clients?: number | null
 }
 
 export interface OperatorTenant {
@@ -217,6 +251,8 @@ export interface OperatorPlan {
 
 export type WorkStatus = 'open' | 'assigned' | 'in_progress' | 'submitted' | 'rework' | 'completed' | 'canceled'
 export type WorkPriority = 'low' | 'normal' | 'high' | 'urgent'
+export type MaintenanceKind = 'general' | 'corrective' | 'preventive'
+export type OfferStatus = 'pending' | 'accepted' | 'declined'
 
 export const WORK_STATUS_LABEL: Record<WorkStatus, string> = {
   open: 'Sin asignar',
@@ -228,6 +264,16 @@ export const WORK_STATUS_LABEL: Record<WorkStatus, string> = {
   canceled: 'Cancelado',
 }
 export const WORK_PRIORITY_LABEL: Record<WorkPriority, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' }
+export const MAINTENANCE_KIND_LABEL: Record<MaintenanceKind, string> = {
+  general: 'General',
+  corrective: 'Correctivo',
+  preventive: 'Preventivo',
+}
+export const OFFER_STATUS_LABEL: Record<OfferStatus, string> = {
+  pending: 'Por aceptar',
+  accepted: 'Aceptada',
+  declined: 'Rechazada',
+}
 
 export interface WorkRequest {
   id: string
@@ -249,6 +295,12 @@ export interface WorkRequest {
   /** Tipos de permiso de trabajo que se exigen antes de la entrada. */
   permit_kinds: PermitKind[]
   created_at: string
+  offer_status?: OfferStatus
+  declined_reason?: string
+  maintenance_kind?: MaintenanceKind
+  equipment_label?: string
+  tenant_id?: string
+  tenant_name?: string
 }
 
 export interface WorkDetailData {
@@ -293,7 +345,7 @@ export interface QssOrder {
 
 export interface QssOutboxItem {
   id: string
-  action: 'start' | 'complete'
+  action: 'offered' | 'accepted' | 'declined' | 'start' | 'complete'
   state: 'pending' | 'sending' | 'sent' | 'failed'
   attempts: number
   last_error: string | null

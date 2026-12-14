@@ -242,12 +242,12 @@ describe('escritura de vuelta a QSS', () => {
     expect(await outbox()).toHaveLength(0)
   })
 
-  it('con la escritura activada se encolan "iniciar" y "completar"', async () => {
+  it('con la escritura activada se encolan "ofrecida", "iniciar" y "completar"', async () => {
     await connect(tA, true)
     const w = await offer('41')
     await finish(w)
     const rows = await outbox()
-    expect(rows.map((r) => r.action).sort()).toEqual(['complete', 'start'])
+    expect(rows.map((r) => r.action).sort()).toEqual(['complete', 'offered', 'start'])
     expect(rows.every((r) => r.state === 'pending')).toBe(true)
   })
 
@@ -257,21 +257,24 @@ describe('escritura de vuelta a QSS', () => {
     await q(`SELECT public.assign_work_request($1, $2)`, [w, mTec])
     await asUser(u.tecnico)
     await q(`SELECT public.work_check_in($1, NULL, NULL)`, [w])
-    expect(await outbox()).toHaveLength(2)
+    expect(await outbox()).toHaveLength(3)
   })
 
   it('el servidor toma los pendientes con los datos para enviar; no los toma dos veces', async () => {
     const first = await svc(`SELECT * FROM public.qss_outbox_claim(10)`)
-    expect(first).toHaveLength(2)
+    expect(first).toHaveLength(3)
     expect(first[0]).toMatchObject({ base_url: 'https://qss.example.com', api_key_enc: 'v1:aaa:bbb:ccc', qss_order_id: '41' })
+    const offeredRow = first.find((r: any) => r.action === 'offered')
+    expect(offeredRow?.payload).toMatchObject({ contractorName: 'Acme' })
     expect(await svc(`SELECT * FROM public.qss_outbox_claim(10)`)).toHaveLength(0)
     expect((await outbox()).every((r) => r.state === 'sending' && r.attempts === 1)).toBe(true)
   })
 
   it('un envío exitoso se marca enviado; uno fallido se reintenta y tras 5 intentos queda fallido', async () => {
     await asSuperuser()
-    const [a, b] = await q<{ id: string }>(`SELECT id FROM public.qss_outbox WHERE state = 'sending' ORDER BY action`)
+    const [a, b, c] = await q<{ id: string }>(`SELECT id FROM public.qss_outbox WHERE state = 'sending' ORDER BY action`)
     await svc(`SELECT public.qss_outbox_result($1, NULL)`, [a.id])
+    await svc(`SELECT public.qss_outbox_result($1, NULL)`, [c.id])
     await svc(`SELECT public.qss_outbox_result($1, 'QSS respondió 500')`, [b.id])
     await asSuperuser()
     let r = (await q(`SELECT state, attempts, last_error FROM public.qss_outbox WHERE id = $1`, [b.id]))[0]

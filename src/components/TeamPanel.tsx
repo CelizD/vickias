@@ -70,7 +70,7 @@ export function TeamPanel({ tenant, isAdmin }: { tenant: { id: string; name: str
                     <span>
                       {i.email} <span className="muted">· vence {new Date(i.expires_at).toLocaleDateString('es-MX')}</span>
                     </span>
-                    <button className="btn ghost" onClick={() => void revokeInvitation(i.id).then(invites.reload)}>
+                    <button className="btn ghost" onClick={() => void revokeInvitation(i.id).then(invites.reload).catch(() => undefined)}>
                       Revocar
                     </button>
                   </li>

@@ -21,17 +21,17 @@
 ## Operación
 - **Salud:** `GET /api/health` (sin secretos). Monitorizarlo con un servicio externo (UptimeRobot o similar).
 - **Registros:** errores en los registros de Vercel con prefijos fijos: `qss-webhook failed`, `rate-limit failed`, `send-push`, `retention failed`, `ui-error`. Ningún registro incluye claves ni cuerpos de mensajes.
-- **Cron atascado:** `notifications.push_state='sending'` o `qss_outbox.state='sending'` se recuperan solos tras 5 minutos; `failed` en la bandeja de salida se reintenta con espera creciente.
+- **Cron atascado:** `notifications.push_state='sending'` se recupera tras 5 minutos, `qss_outbox.state='sending'` tras 10 minutos y `notifications.email_state='sending'` tras 15 minutos; `failed` en la bandeja de salida se reintenta con espera creciente.
 - **Rotar `CRON_SECRET`:** cambiarlo en Vercel y volver a desplegar.
 - **Rotar `INTEGRATION_ENCRYPTION_KEY`:** no hay rotación automática; reconectar QSS en cada empresa tras el cambio.
-- **Solicitud de acceso a datos:** la propia persona usa «Descargar mis datos». **Borrado de cuenta:** pendiente de automatizar; hoy se hace desde el panel de Supabase (Auth → borrar usuario) y se elimina en cascada su pertenencia y notificaciones; la bitácora conserva el hecho sin el nombre (`actor_id` pasa a nulo).
+- **Solicitud de acceso y borrado de datos:** la propia persona usa «Descargar mis datos» o solicita la baja desde su perfil (el operador la procesa desde `/operador` y elimina el usuario en Supabase Auth → cascada segura incluso si era administrador único; la bitácora conserva el hecho sin el nombre porque `actor_id` pasa a nulo).
 - **Restaurar:** restaurar copia en un proyecto nuevo, aplicar migraciones faltantes, apuntar las variables y probar `/api/health`.
 
 ## Límites conocidos al lanzar
 - Nada se ha probado contra Supabase, Stripe, Resend, QSS ni push reales: el primer despliegue de prueba es parte del lanzamiento.
 - Límite de peticiones por IP: detrás de una red compartida (oficina) varios usuarios comparten el cupo.
-- Sin segundo factor de autenticación (depende de Supabase Auth: activarlo para administradores es recomendable).
-- Sin borrado de cuenta automático ni anonimización de la bitácora más allá de lo descrito.
+- TOTP 2FA sin códigos de respaldo: si alguien pierde su dispositivo, un operador borra el factor en Supabase Auth.
+- La baja final del usuario en Auth la ejecuta un operador tras la solicitud del usuario.
 
 ## Seguridad e inducciones (Fase 8)
 - Antes de exigir un curso a todo el mundo, crea el curso y registra las inducciones presenciales ya hechas; si no, todos quedan «No apto» al marcarlo obligatorio.

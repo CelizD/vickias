@@ -18,18 +18,23 @@ function serviceRoleKind(k: string | undefined): string {
 /** Verificación de salud para el despliegue. No expone secretos, solo si están definidos. */
 export default function handler(_req: VercelRequest, res: VercelResponse) {
   res.setHeader('Cache-Control', 'no-store')
-  res.status(200).json({
-    ok: true,
+  const supabaseUrl = Boolean(process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL)
+  const serviceRole = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY)
+  const kind = serviceRoleKind(process.env.SUPABASE_SERVICE_ROLE_KEY)
+  const cronSecret = Boolean(process.env.CRON_SECRET && process.env.CRON_SECRET.length >= 16)
+  const ok = supabaseUrl && serviceRole && (kind === 'service_role' || kind === 'secret') && cronSecret
+  res.status(ok ? 200 : 503).json({
+    ok,
     service: 'qss-communication',
     config: {
-      supabaseUrl: Boolean(process.env.VITE_SUPABASE_URL),
-      serviceRole: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
-      serviceRoleKind: serviceRoleKind(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      supabaseUrl,
+      serviceRole,
+      serviceRoleKind: kind,
       stripe: Boolean(process.env.STRIPE_SECRET_KEY),
       // Válidas (no solo definidas): las que hacen falta para conectar QSS.
       encryptionKeyValid: parseKey(process.env.INTEGRATION_ENCRYPTION_KEY) !== null,
       appUrlValid: resolveAppUrl(process.env.APP_URL) !== null,
-      cronSecret: Boolean(process.env.CRON_SECRET),
+      cronSecret,
     },
   })
 }

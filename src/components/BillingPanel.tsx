@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ErrorNote } from './Shell'
 import { billingOverview, listPlans, openPortal, startCheckout } from '../lib/api'
+import { consumeBillingParam } from '../lib/pwa'
 import type { BillingOverview } from '../lib/types'
 import { useAsync } from '../lib/useAsync'
 
@@ -42,13 +43,12 @@ export function PlanBanner({ tenantId }: { tenantId: string }) {
   )
 }
 
-export function BillingPanel({ tenantId }: { tenantId: string }) {
+export function BillingPanel({ tenantId, justPaid }: { tenantId: string; justPaid?: boolean }) {
   const overview = useAsync(() => billingOverview(tenantId), [tenantId])
   const plans = useAsync(listPlans, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const returned = new URLSearchParams(window.location.search).get('billing')
-  const [confirming, setConfirming] = useState(returned === 'success')
+  const [confirming, setConfirming] = useState(() => Boolean(justPaid || consumeBillingParam() === 'success'))
   const b = overview.data
 
   // Tras pagar, Stripe avisa por webhook: se consulta unos segundos hasta que el plan cambie.
@@ -71,7 +71,9 @@ export function BillingPanel({ tenantId }: { tenantId: string }) {
     setBusy(key)
     setError(null)
     try {
-      window.location.assign(await action())
+      const target = await action()
+      if (new URL(target).protocol !== 'https:') throw new Error('Dirección de pago inválida.')
+      window.location.assign(target)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error.')
       setBusy(null)
@@ -79,7 +81,7 @@ export function BillingPanel({ tenantId }: { tenantId: string }) {
   }
 
   if (!b) return <section>{overview.error ? <ErrorNote message={overview.error} /> : <p className="muted">Cargando…</p>}</section>
-  const pct = Math.min(100, Math.round((b.used_externals / b.max_externals) * 100))
+  const pct = b.max_externals > 0 ? Math.min(100, Math.round((b.used_externals / b.max_externals) * 100)) : 0
   const notice = planNotice(b)
   return (
     <section>

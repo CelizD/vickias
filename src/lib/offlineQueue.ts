@@ -86,7 +86,7 @@ export type Executor = (item: QueueItem) => Promise<void>
 
 export class WorkQueue {
   private listeners = new Set<() => void>()
-  private flushing: Promise<'done' | 'offline'> | null = null
+  private flushing = new Map<string, Promise<'done' | 'offline'>>()
 
   constructor(private store: QueueStore, private execute: Executor) {}
 
@@ -109,21 +109,34 @@ export class WorkQueue {
     return item
   }
 
-  async retry(id: string): Promise<void> {
+  async retry(id: string, userId?: string): Promise<void> {
     const item = (await this.store.all()).find((i) => i.id === id)
-    if (item) await this.store.put({ ...item, state: 'pending', error: null })
+    if (item && (!userId || item.userId === userId)) await this.store.put({ ...item, state: 'pending', error: null })
     this.emit()
   }
 
-  async discard(id: string): Promise<void> {
+  async discard(id: string, userId?: string): Promise<void> {
+    if (userId) {
+      const item = (await this.store.all()).find((i) => i.id === id)
+      if (!item || item.userId !== userId) return
+    }
     await this.store.remove(id)
+    this.emit()
+  }
+
+  async clearUser(userId?: string): Promise<void> {
+    const all = await this.store.all()
+    for (const item of all) {
+      if (!userId || item.userId === userId) await this.store.remove(item.id)
+    }
     this.emit()
   }
 
   /** Envía lo pendiente en orden. Un rechazo del servidor detiene solo ese trabajo; la falta de señal detiene todo. */
   flush(userId: string): Promise<'done' | 'offline'> {
-    if (this.flushing) return this.flushing
-    this.flushing = (async () => {
+    const active = this.flushing.get(userId)
+    if (active) return active
+    const run = (async () => {
       const blocked = new Set<string>()
       try {
         for (const item of await this.list(userId)) {
@@ -142,10 +155,11 @@ export class WorkQueue {
         }
         return 'done' as const
       } finally {
-        this.flushing = null
+        this.flushing.delete(userId)
       }
     })()
-    return this.flushing
+    this.flushing.set(userId, run)
+    return run
   }
 }
 

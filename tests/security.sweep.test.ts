@@ -63,6 +63,7 @@ beforeAll(async () => {
   await q(`SELECT public.post_message($1,$2)`, [th, `otro ${MARK}`])
   await q(`SELECT public.save_safety_course($1,NULL,$2,'d','material',12,70,true,true,$3::jsonb)`, [tV, `Curso ${MARK}`, JSON.stringify([{ question: 'Pregunta de prueba', options: ['a', 'b'], correct: 0 }])])
   await q(`SELECT public.create_shift($1,$2::timestamp,$3::timestamp,NULL,'Planta',$4)`, [mV, `${d(2)} 08:00`, `${d(2)} 16:00`, `turno ${MARK}`])
+  await q(`SELECT public.create_invitation($1,'external','ext_technician',$2,$3)`, [tV, 'invitado@victima.test', cV])
   await as('vicExt')
   await q(`SELECT public.add_availability_block($1,$2::date,$3::date,'vacation',$4)`, [mV, d(20), d(25), `vacaciones ${MARK}`])
   await q(`SELECT public.submit_quote($1,$2,$3,$4,$5,100,'MXN',$6::date)`, [tV, cV, wr, `Cotizacion ${MARK}`, `d ${MARK}`, d(30)])

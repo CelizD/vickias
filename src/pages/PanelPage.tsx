@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { consumeOpenParam, consumeVerifyParam } from '../lib/pwa'
+import { consumeBillingParam, consumeOpenParam, consumeVerifyParam } from '../lib/pwa'
 import { AnnouncementsPanel } from '../components/AnnouncementsPanel'
 import { BillingPanel, PlanBanner } from '../components/BillingPanel'
 import { DocumentsPanel } from '../components/DocumentsPanel'
 import { ExternalsPanel } from '../components/ExternalsPanel'
 import { MessagesPanel } from '../components/MessagesPanel'
 import { NotificationsBell, type NavTarget } from '../components/NotificationsBell'
+import { NavIcon } from '../components/Icons'
 import { Shell } from '../components/Shell'
 import { QssPanel } from '../components/QssPanel'
 import { RatingsPanel } from '../components/RatingsPanel'
@@ -53,7 +54,9 @@ const FROM_TARGET: Record<NavTarget, Tab> = { messages: 'mensajes', announcement
 export function PanelPage({ memberships }: { memberships: TenantMembership[] }) {
   const [index, setIndex] = useState(0)
   const [verifyCode] = useState(() => consumeVerifyParam())
+  const [justPaid] = useState(() => consumeBillingParam() === 'success')
   const [tab, setTab] = useState<Tab>(() => {
+    if (justPaid) return 'plan'
     if (verifyCode) return 'seguridad'
     const t = consumeOpenParam(['messages', 'announcements', 'documents', 'work'] as const)
     return t ? FROM_TARGET[t] : 'externos'
@@ -62,22 +65,40 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
   const canManage = current.role === 'admin' || current.role === 'coordinator'
   const companies = useAsync(() => listCompanies(current.tenant.id), [current.tenant.id])
   const list = (companies.data ?? []).filter((c) => c.status === 'active').map((c) => ({ id: c.id, name: c.name }))
+  const activeLabel = TABS.find(([k]) => k === tab)?.[1]
 
   const nav = (
     <nav className="tabs main" aria-label="Secciones">
-            {GROUPS.map(([group, keys]) => [
-              <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
-              ...keys.map((key) => (
-                <button key={key} className={tab === key ? 'active' : ''} onClick={() => setTab(key)}>
-                  {TABS.find(([k]) => k === key)?.[1]}
-                </button>
-              )),
-            ])}
-          </nav>
+      {GROUPS.map(([group, keys]) => [
+        <span key={`g-${group}`} className="tab-group" aria-hidden="true">{group}</span>,
+        ...keys.map((key) => (
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? 'active' : ''}
+            aria-current={tab === key ? 'page' : undefined}
+            onClick={() => setTab(key)}
+          >
+            <NavIcon name={key} />
+            <span>{TABS.find(([k]) => k === key)?.[1]}</span>
+          </button>
+        )),
+      ])}
+    </nav>
   )
 
+  const quickNav = (['externos','trabajos','mensajes','comunicados'] as Tab[]).map((key) => ({ key, label: TABS.find(([k]) => k === key)?.[1] ?? key, active: tab === key, onSelect: () => setTab(key) }))
+
   return (
-    <Shell title={current.tenant.name} subtitle="Panel de la empresa" guide="staff" nav={nav} right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}>
+    <Shell
+      title={current.tenant.name}
+      subtitle="Panel de la empresa"
+      section={activeLabel}
+      guide="staff"
+      nav={nav}
+      quickNav={quickNav}
+      right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
+    >
       {memberships.length > 1 && (
         <label className="inline">
           Empresa:{' '}
@@ -119,7 +140,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       )}
       {tab === 'equipo' && <TeamPanel key={current.tenant.id} tenant={current.tenant} isAdmin={current.role === 'admin'} />}
       {tab === 'qss' && <QssPanel key={current.tenant.id} tenantId={current.tenant.id} isAdmin={current.role === 'admin'} canOffer={canManage} companies={list} />}
-      {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} />}
+      {tab === 'plan' && <BillingPanel key={current.tenant.id} tenantId={current.tenant.id} justPaid={justPaid} />}
       </section>
     </Shell>
   )

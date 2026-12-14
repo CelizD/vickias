@@ -87,6 +87,7 @@ function CourseForm({ tenantId, course, onDone }: { tenantId: string; course: Sa
   })
   const [qs, setQs] = useState<CourseQuestionInput[] | null>(null)
   const questions = qs ?? (existing.data && existing.data.length ? existing.data : [blankQuestion()])
+  const loadingQuiz = Boolean(course?.pass_score) && existing.loading
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const setQ = (i: number, patch: Partial<CourseQuestionInput>) => setQs(questions.map((q, j) => (j === i ? { ...q, ...patch } : q)))
@@ -114,7 +115,7 @@ function CourseForm({ tenantId, course, onDone }: { tenantId: string; course: Sa
     <form className="card form" onSubmit={submit}>
       <button type="button" className="btn ghost" onClick={onDone}>← Cancelar</button>
       <h2>{course ? 'Editar curso' : 'Nuevo curso'}</h2>
-      <ErrorNote message={error} />
+      <ErrorNote message={error ?? existing.error} />
       <label>Título <input required minLength={3} maxLength={160} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
       <label>Descripción <input maxLength={2000} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
       <label>Material (lo que debe leer la persona) <textarea rows={6} maxLength={8000} value={f.material} onChange={(e) => setF({ ...f, material: e.target.value })} /></label>
@@ -123,6 +124,7 @@ function CourseForm({ tenantId, course, onDone }: { tenantId: string; course: Sa
       <label className="inline"><input type="checkbox" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} /> Activo</label>
       <label className="inline"><input type="checkbox" checked={f.hasQuiz} onChange={(e) => setF({ ...f, hasQuiz: e.target.checked })} /> Con examen (si no, basta confirmar que lo leyó)</label>
       {f.hasQuiz && (
+        loadingQuiz ? <p className="muted">Cargando preguntas…</p> : (
         <>
           <label>Calificación mínima (1 a 100) <input type="number" min={1} max={100} required value={f.pass} onChange={(e) => setF({ ...f, pass: e.target.value })} /></label>
           {questions.map((q, i) => (
@@ -140,8 +142,9 @@ function CourseForm({ tenantId, course, onDone }: { tenantId: string; course: Sa
           ))}
           {questions.length < 30 && <button type="button" className="btn ghost" onClick={() => setQs([...questions, blankQuestion()])}>Agregar pregunta</button>}
         </>
+        )
       )}
-      <button className="btn" disabled={busy}>Guardar curso</button>
+      <button className="btn" disabled={busy || loadingQuiz || Boolean(existing.error)}>Guardar curso</button>
     </form>
   )
 }

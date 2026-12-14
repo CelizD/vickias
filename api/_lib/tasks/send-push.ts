@@ -12,8 +12,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return
   }
   const admin = adminClient()
+  if (!admin) {
+    res.status(500).json({ error: 'Servidor sin configurar' })
+    return
+  }
   const { VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: priv, VAPID_SUBJECT: subject } = process.env
-  if (!admin || !pub || !priv || !subject) {
+  if (!pub || !priv || !subject) {
     res.status(200).json({ ok: true, skipped: 'push sin configurar' })
     return
   }

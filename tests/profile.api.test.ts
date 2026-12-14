@@ -41,7 +41,17 @@ vi.mock('../src/lib/supabase', () => ({
 import { NOTIFICATION_KINDS, getNotificationPrefs, setNotificationPrefs, technicianCard, avatarUrl, cancelAccountDeletion, changePassword, checkAvatarFile, checkNewPassword, myDeletionRequest, operatorDeletionRequests, requestAccountDeletion, signOutEverywhere, checkProfileFields, getMyProfile, removeAvatar, updateMyProfile, uploadAvatar } from '../src/lib/api'
 
 const ok = { fullName: 'Ana Pérez', phone: '+52 55 1234', jobTitle: 'Técnica', emergencyName: 'Luis', emergencyPhone: '555 000', skills: ['Soldadura', 'Electricidad'], yearsExperience: 5 as number | null }
-const file = (type: string, size: number) => ({ type, size }) as unknown as File
+const MAGIC: Record<string, number[]> = {
+  'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
+  'image/webp': [0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50],
+}
+const file = (type: string, size: number) =>
+  ({
+    type,
+    size,
+    slice: () => ({ arrayBuffer: async () => new Uint8Array(MAGIC[type] ?? [0x00]).buffer }),
+  }) as unknown as File
 
 beforeEach(() => {
   h.rpcCalls.length = 0
