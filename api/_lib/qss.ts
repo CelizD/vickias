@@ -237,6 +237,11 @@ export class QssClient {
     await this.call(baseUrl, apiKey, 'PUT', `/api/work-orders/${encodeURIComponent(orderId)}`, { status })
   }
 
+  /** Envía a QSS la foto de proveedores para su directorio. */
+  async syncProviders(baseUrl: string, apiKey: string, providers: unknown[]): Promise<void> {
+    await this.call(baseUrl, apiKey, 'PUT', '/api/external-providers/sync', { providers })
+  }
+
   async updateExternalOffer(
     baseUrl: string,
     apiKey: string,
@@ -306,7 +311,9 @@ export async function handleWebhook(deps: WebhookDeps, connectionId: unknown, ra
 export type OutboxAction = 'offered' | 'accepted' | 'declined' | 'start' | 'complete'
 
 export interface SyncDeps {
-  client: Pick<QssClient, 'listOrders' | 'setStatus'> & Partial<Pick<QssClient, 'updateExternalOffer'>>
+  client: Pick<QssClient, 'listOrders' | 'setStatus'> & Partial<Pick<QssClient, 'updateExternalOffer' | 'syncProviders'>>
+  /** Foto de proveedores de la empresa (opcional: sin ella no se sincroniza el directorio). */
+  providerSnapshot?(tenantId: string): Promise<unknown[]>
   decrypt(blob: string): string
   pollTargets(tenantId?: string): Promise<Array<{ tenantId: string; baseUrl: string; apiKeyEnc: string }>>
   pollResult(tenantId: string, error: string | null): Promise<void>
@@ -369,4 +376,25 @@ export async function processOutbox(deps: SyncDeps, limit = 20, tenantId?: strin
     }
   }
   return { sent, failed }
+}
+
+/**
+ * Envía a QSS el directorio de proveedores de cada empresa conectada. Un QSS sin el directorio (404) o con una clave
+ * de solo lectura (403) no es un error del sistema: se cuenta como fallido y se sigue con las demás empresas.
+ */
+export async function syncProviders(deps: SyncDeps, tenantId?: string, budgetMs = 20_000): Promise<{ synced: number; failed: number }> {
+  if (!deps.providerSnapshot || !deps.client.syncProviders) return { synced: 0, failed: 0 }
+  const start = (deps.now ?? Date.now)()
+  let synced = 0, failed = 0
+  for (const t of await deps.pollTargets(tenantId)) {
+    if ((deps.now ?? Date.now)() - start > budgetMs) break
+    try {
+      const providers = await deps.providerSnapshot(t.tenantId)
+      await deps.client.syncProviders(t.baseUrl, deps.decrypt(t.apiKeyEnc), providers.slice(0, 500))
+      synced += 1
+    } catch {
+      failed += 1
+    }
+  }
+  return { synced, failed }
 }

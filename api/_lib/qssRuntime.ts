@@ -52,6 +52,9 @@ export function syncDeps(admin: Admin, key: Buffer): SyncDeps {
       must(await admin.rpc('qss_poll_result', { p_tenant: tenantId, p_error: error }), 'qss_poll_result')
     },
     ingest: ingestVia(admin),
+    async providerSnapshot(tenantId) {
+      return must(await admin.rpc('qss_provider_snapshot', { p_tenant: tenantId }), 'qss_provider_snapshot') as unknown as unknown[]
+    },
     async claim(limit, tenantId) {
       const rows = must(await admin.rpc('qss_outbox_claim', { p_limit: limit, p_tenant: tenantId ?? null }), 'qss_outbox_claim') as Array<{
         id: string; action: OutboxAction; qss_order_id: string; base_url: string; api_key_enc: string; payload?: Record<string, unknown>
