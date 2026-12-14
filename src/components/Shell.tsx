@@ -7,9 +7,11 @@ import { useAuth } from '../lib/auth'
 import { WelcomeGuide, useGuide, type GuideKind } from './WelcomeGuide'
 import { LegalLinks } from './LegalLinks'
 import { BrandLogo } from './BrandLogo'
-import { CloseIcon, MenuIcon } from './Icons'
+import { CloseIcon, MenuIcon, NavIcon, type NavIconName } from './Icons'
 import { ThemeSwitch } from './ThemeSwitch'
 import { useWide } from '../lib/useWide'
+
+export type QuickNavItem = { key: NavIconName; label: string; active: boolean; onSelect: () => void }
 
 export function Shell({
   title,
@@ -18,6 +20,7 @@ export function Shell({
   right,
   guide,
   nav,
+  quickNav,
   children,
 }: {
   title: string
@@ -28,6 +31,8 @@ export function Shell({
   guide?: GuideKind
   /** Menú de secciones: va en la barra lateral (escritorio) o en el cajón deslizable (celular/PWA). */
   nav?: ReactNode
+  /** Accesos rápidos para la barra inferior en celular/PWA (máx. 4); el resto va en «Más». */
+  quickNav?: QuickNavItem[]
   children: ReactNode
 }) {
   const { session, signOut } = useAuth()
@@ -231,6 +236,26 @@ export function Shell({
         <div className="sb-foot">{accountActions}</div>
       </aside>
       {main}
+      {quickNav && quickNav.length > 0 ? (
+        <nav className="bottom-bar" aria-label="Accesos rápidos">
+          {quickNav.slice(0, 4).map((q) => (
+            <button
+              key={q.key}
+              type="button"
+              className={q.active ? 'active' : ''}
+              aria-current={q.active ? 'page' : undefined}
+              onClick={q.onSelect}
+            >
+              <NavIcon name={q.key} size={22} />
+              <span>{q.label}</span>
+            </button>
+          ))}
+          <button type="button" aria-haspopup="dialog" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}>
+            <MenuIcon size={22} />
+            <span>Más</span>
+          </button>
+        </nav>
+      ) : null}
     </div>
   )
 }

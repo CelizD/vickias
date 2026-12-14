@@ -87,6 +87,8 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
     </nav>
   )
 
+  const quickNav = (['externos','trabajos','mensajes','comunicados'] as Tab[]).map((key) => ({ key, label: TABS.find(([k]) => k === key)?.[1] ?? key, active: tab === key, onSelect: () => setTab(key) }))
+
   return (
     <Shell
       title={current.tenant.name}
@@ -94,6 +96,7 @@ export function PanelPage({ memberships }: { memberships: TenantMembership[] }) 
       section={activeLabel}
       guide="staff"
       nav={nav}
+      quickNav={quickNav}
       right={<NotificationsBell onNavigate={(t) => setTab(FROM_TARGET[t])} />}
     >
       {memberships.length > 1 && (

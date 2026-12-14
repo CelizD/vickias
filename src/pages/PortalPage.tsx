@@ -65,10 +65,13 @@ export function PortalPage({ memberships }: { memberships: ExternalMembership[] 
     </nav>
   )
 
+  const quickNav = (['comunicados','trabajos','mensajes','documentos'] as Tab[]).map((key) => ({ key, label: L[key], active: tab === key, onSelect: () => setTab(key) }))
+
   return (
     <Shell
       guide="external"
       nav={nav}
+      quickNav={quickNav}
       title={m.company.name}
       subtitle={`Trabajas con ${m.tenant.name}`}
       section={L[tab]}
