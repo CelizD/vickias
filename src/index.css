@@ -919,3 +919,70 @@ table.schedule-grid { min-width: 0; }
 :root[data-theme='high-contrast'] .sb-avatar { background: #ffd400; color: #000; }
 :root[data-theme='high-contrast'] .section-pill { background: #000; color: #ffd400; border: 2px solid #ffd400; }
 
+
+/* ================= QSS Communication: estilo uniforme en todos los paneles ================= */
+html { -webkit-tap-highlight-color: transparent; }
+body { overscroll-behavior-y: none; }
+button, .btn, a { touch-action: manipulation; }
+
+/* Encabezados de sección y estados vacíos iguales en toda la app */
+.side-main > section > h2:first-child,
+.content > section > h2:first-child { font-size: 1.1rem; font-weight: 700; letter-spacing: -0.01em; margin-top: 0; }
+.side-main > section > h2 + .muted { margin-top: -0.4rem; }
+.side-main { display: grid; gap: 0.9rem; min-width: 0; }
+.side-main > section { min-width: 0; }
+
+/* Tarjetas y listas: misma sombra, radio y hover */
+.card, .cards > li, .list li, .stat, .portal-head { transition: box-shadow 0.15s ease, border-color 0.15s ease; }
+.cards > li:hover, .card:hover { border-color: #c6d4e8; }
+.list li { box-shadow: 0 1px 2px rgba(20, 43, 69, 0.04); }
+
+/* Formularios: campos cómodos, etiquetas claras, acciones a lo ancho en celular */
+label { font-size: 0.86rem; letter-spacing: 0.005em; }
+input, select, textarea { transition: border-color 0.14s ease, box-shadow 0.14s ease; }
+input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgba(36, 99, 166, 0.16); }
+input::placeholder, textarea::placeholder { color: #8b99ad; }
+.btn:focus-visible, .icon-btn:focus-visible, .tabs button:focus-visible { outline: 3px solid #9cc0ee; outline-offset: 2px; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+
+/* Ventanas (perfil, guía, avisos): hoja inferior en celular */
+@media (max-width: 767px) {
+  .guide-backdrop { place-items: end center; padding: 0; }
+  .guide { border-radius: 22px 22px 0 0; max-height: 92dvh; padding-bottom: max(1.25rem, env(safe-area-inset-bottom)); }
+  .content > .card:first-of-type { margin-top: 0.25rem; }
+
+  /* Listas y acciones sin amontonarse */
+  .list li > span:last-child:not(:first-child),
+  .actions, p:has(> .btn) { width: 100%; }
+  .actions .btn, p:has(> .btn) .btn { flex: 1 1 auto; text-align: center; }
+  .form > .btn, form.card > .btn, .support-form > .btn, .card:has(> label) > .btn { justify-self: stretch; width: 100%; text-align: center; }
+  .row > .btn { flex: 1 1 auto; }
+  .tabs.sub, .side-main > .tabs:not(.sub) { display: flex; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .tabs.sub::-webkit-scrollbar { display: none; }
+  .tabs.sub button { flex: 0 0 auto; white-space: nowrap; }
+  .filter, .filter:has(input[type=search]) { max-width: 100%; }
+  .portal-head { padding: 0.65rem 0.8rem; }
+  .stat-row { margin-top: 0.25rem; }
+  .content { padding-left: max(0.9rem, env(safe-area-inset-left)); padding-right: max(0.9rem, env(safe-area-inset-right)); }
+  .legal-links { justify-content: center; }
+  table { font-size: 0.85rem; }
+}
+
+/* Modo PWA instalado: sin barra de navegador, respeta muescas y gestos */
+@media (display-mode: standalone) {
+  body { -webkit-user-select: none; user-select: none; }
+  input, textarea, .pre, .bubble, .ann-body { -webkit-user-select: text; user-select: text; }
+  .content { padding-bottom: max(3rem, calc(env(safe-area-inset-bottom) + 2rem)); }
+}
+
+/* Movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Oscuro y alto contraste */
+:root[data-theme='dark'] .cards > li:hover, :root[data-theme='dark'] .card:hover { border-color: #3a5270; }
+:root[data-theme='dark'] input::placeholder, :root[data-theme='dark'] textarea::placeholder { color: #6f839c; }
+:root[data-theme='dark'] input:focus, :root[data-theme='dark'] select:focus, :root[data-theme='dark'] textarea:focus { box-shadow: 0 0 0 3px rgba(79, 148, 232, 0.3); }
+:root[data-theme='high-contrast'] input:focus, :root[data-theme='high-contrast'] select:focus, :root[data-theme='high-contrast'] textarea:focus { box-shadow: 0 0 0 3px #ffd400; }
+:root[data-theme='high-contrast'] input::placeholder, :root[data-theme='high-contrast'] textarea::placeholder { color: #cfcfcf; }
