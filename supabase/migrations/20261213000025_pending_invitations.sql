@@ -1,7 +1,7 @@
 -- Aviso de invitación pendiente: quien ya tiene sesión ve las invitaciones dirigidas a su correo y las acepta
 -- sin buscar el enlace. SOLO con el correo CONFIRMADO: el enlace con token prueba que la persona tiene acceso a
 -- esa bandeja; sin correo confirmado, cualquiera podría registrarse con el correo ajeno y aceptar.
-CREATE FUNCTION public.my_pending_invitations()
+CREATE OR REPLACE FUNCTION public.my_pending_invitations()
 RETURNS TABLE (id uuid, tenant_name text, kind text, role text, company_name text, expires_at timestamptz)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -19,7 +19,7 @@ BEGIN
    ORDER BY i.created_at DESC LIMIT 20;
 END $$;
 
-CREATE FUNCTION public.accept_my_invitation(p_invitation uuid)
+CREATE OR REPLACE FUNCTION public.accept_my_invitation(p_invitation uuid)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
