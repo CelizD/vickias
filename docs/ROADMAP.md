@@ -102,3 +102,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Directorio de proveedores para QSS: migración 31 (foto de proveedores) y envío a QSS cada 15 min con la API Key de la empresa.
 - [x] Comentarios de trabajos sincronizados con las órdenes de QSS (migración 32, evento work_order.commented).
 - [x] Evidencias de trabajos enviadas a QSS como comentario (migración 33): foto JPG/PNG ≤ 1,8 MB va adjunta; PDF o archivos grandes van como aviso de texto. QSS → Communication no incluido.
+- [x] Cierre desde QSS (migración 34, evento work_order.reviewed): si el supervisor aprueba o devuelve el cierre en QSS y el proveedor ya entregó el reporte, el trabajo pasa a completado o a corrección sin regresar a QSS.
