@@ -357,7 +357,7 @@ describe('integración con QSS', () => {
     render(<MemoryRouter><PanelPage memberships={[{ role: 'admin', tenant }]} /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'QSS' }))
     expect(await screen.findByText(/QSS rechazó la clave/)).toBeTruthy()
-    expect(screen.getByText(/no se pudieron enviar a QSS: HTTP 500/)).toBeTruthy()
+    expect(screen.getByText(/no se pudieron enviar a QSS tras varios intentos: HTTP 500/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Sincronizar ahora' }))
     await waitFor(() => expect(api.qssSyncNow).toHaveBeenCalledWith('t'))
   })

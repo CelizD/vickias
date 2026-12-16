@@ -852,6 +852,12 @@ export async function qssOutbox(tenantId: string): Promise<QssOutboxItem[]> {
   return data as QssOutboxItem[]
 }
 
+export async function qssRetryFailed(tenantId: string): Promise<number> {
+  const { data, error } = await db().rpc('qss_outbox_retry', { p_tenant: tenantId })
+  fail(error)
+  return Number(data ?? 0)
+}
+
 export async function offerQssOrder(orderId: string, companyId: string): Promise<void> {
   const { error } = await db().rpc('offer_qss_order', { p_order: orderId, p_company: companyId })
   fail(error)

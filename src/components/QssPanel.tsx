@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ErrorNote } from './Shell'
-import { listQssOrders, offerQssOrder, qssConnect, qssConnection, qssDisconnect, qssOutbox, qssSyncNow } from '../lib/api'
+import { listQssOrders, offerQssOrder, qssConnect, qssConnection, qssDisconnect, qssOutbox, qssRetryFailed, qssSyncNow } from '../lib/api'
 import { useAsync } from '../lib/useAsync'
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca')
@@ -12,6 +12,11 @@ interface Props {
   canOffer: boolean
   companies: Array<{ id: string; name: string }>
 }
+
+const ACTION_LABEL: Record<string, string> = {
+  offered: 'Orden ofrecida', accepted: 'Orden aceptada', declined: 'Orden rechazada', start: 'Inicio del trabajo', complete: 'Trabajo completado',
+}
+const actionLabel = (a: string) => ACTION_LABEL[a] ?? (a.startsWith('comment:') ? 'Comentario' : a.startsWith('evidence:') ? 'Evidencia' : a)
 
 export function QssPanel({ tenantId, isAdmin, canOffer, companies }: Props) {
   const conn = useAsync(() => qssConnection(tenantId), [tenantId])
@@ -48,7 +53,7 @@ export function QssPanel({ tenantId, isAdmin, canOffer, companies }: Props) {
 
       {webhookUrl && (
         <div className="card">
-          <p><strong>Último paso:</strong> en QSS, en Integraciones → Webhooks, crea un webhook con esta dirección y los eventos «OT creada» y «OT completada». Copia su secreto (<code>whsec_…</code>) y pégalo aquí si aún no lo hiciste.</p>
+          <p><strong>Último paso:</strong> en QSS, en Integraciones → Webhooks, crea un webhook con esta dirección y los eventos «OT creada», «OT completada», «Comentario en OT con contratista externo» y «Cierre de OT con contratista externo». Copia su secreto (<code>whsec_…</code>) y pégalo aquí si aún no lo hiciste.</p>
           <input readOnly aria-label="Dirección del webhook" value={webhookUrl} onFocus={(e) => e.currentTarget.select()} />
         </div>
       )}
@@ -67,7 +72,15 @@ export function QssPanel({ tenantId, isAdmin, canOffer, companies }: Props) {
           {isAdmin && (
             <>
               {pending > 0 && <p className="muted">{pending} cambio(s) por enviar a QSS.</p>}
-              {failed.length > 0 && <p className="error">{failed.length} cambio(s) no se pudieron enviar a QSS: {failed[0].last_error}</p>}
+              {failed.length > 0 && (
+                <div className="card" role="alert">
+                  <p className="error">{failed.length} cambio(s) no se pudieron enviar a QSS tras varios intentos{failed[0].last_error ? `: ${failed[0].last_error}` : '.'}</p>
+                  <ul className="list">
+                    {failed.slice(0, 5).map((f) => <li key={f.id}>{actionLabel(f.action)}{f.last_error ? ` — ${f.last_error}` : ''}</li>)}
+                  </ul>
+                  <button className="btn" disabled={busy} onClick={() => run(() => qssRetryFailed(tenantId))}>Reintentar envíos fallidos</button>
+                </div>
+              )}
               <button className="btn" disabled={busy} onClick={() => run(() => qssSyncNow(tenantId))}>Sincronizar ahora</button>{' '}
               <button className="btn ghost" disabled={busy} onClick={() => { if (window.confirm('¿Desconectar QSS? Dejarán de llegar órdenes y cambios.')) void run(() => qssDisconnect(tenantId)) }}>Desconectar</button>
             </>
