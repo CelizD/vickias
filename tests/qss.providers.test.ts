@@ -85,3 +85,32 @@ describe('envío del directorio a QSS', () => {
     expect(await syncProviders(deps({ providerSnapshot: undefined }))).toEqual({ synced: 0, failed: 0 })
   })
 })
+
+describe('envío de comentarios a QSS', () => {
+  const base = (over: Partial<SyncDeps>, sent: unknown[], results: unknown[]): SyncDeps => ({
+    client: { listOrders: async () => [], setStatus: async () => {}, postComment: async (_u, key, id, body) => { sent.push({ key, id, body }) } },
+    decrypt: (b) => `dec:${b}`,
+    pollTargets: async () => [],
+    pollResult: async () => {},
+    ingest: async () => 'applied',
+    claim: async () => [{ id: 'o1', action: 'comment:11111111-1111-1111-1111-111111111111', qssOrderId: '55', baseUrl: 'https://qss.example.com', apiKeyEnc: 'k', payload: { body: ' Ya llegué ', author: 'Luis Gómez' } }],
+    outboxResult: async (id, error) => { results.push({ id, error }) },
+    ...over,
+  })
+  it('publica el comentario en la orden con el autor al inicio y lo marca enviado', async () => {
+    const { processOutbox } = await import('../api/_lib/qss')
+    const sent: unknown[] = []
+    const results: unknown[] = []
+    expect(await processOutbox(base({}, sent, results))).toEqual({ sent: 1, failed: 0 })
+    expect(sent).toEqual([{ key: 'dec:k', id: '55', body: '[QSS Communication · Luis Gómez] Ya llegué' }])
+    expect(results).toEqual([{ id: 'o1', error: null }])
+  })
+  it('si QSS rechaza el comentario, queda para reintentar con el motivo', async () => {
+    const { processOutbox } = await import('../api/_lib/qss')
+    const results: any[] = []
+    const d = base({}, [], results)
+    d.client = { listOrders: async () => [], setStatus: async () => {}, postComment: async () => { throw new Error('QSS respondió HTTP 500.') } }
+    expect(await processOutbox(d)).toEqual({ sent: 0, failed: 1 })
+    expect(results[0]).toEqual({ id: 'o1', error: 'QSS respondió HTTP 500.' })
+  })
+})

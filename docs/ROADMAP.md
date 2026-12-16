@@ -100,3 +100,4 @@ Precio por externos activos (tramos), dominio, y si se entrega hasta la Fase 3 o
 - [x] Portal del proveedor: menú agrupado (Mi trabajo, Documentos y pagos, Comunicación, Mi empresa), tarjeta de cliente y rol, equipo con avatares.
 - [x] Ficha del técnico: cabecera con estado de aptitud, datos en cuadrícula, conteo de vigentes y estado vacío.
 - [x] Directorio de proveedores para QSS: migración 31 (foto de proveedores) y envío a QSS cada 15 min con la API Key de la empresa.
+- [x] Comentarios de trabajos sincronizados con las órdenes de QSS (migración 32, evento work_order.commented).

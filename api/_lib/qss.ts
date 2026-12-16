@@ -237,6 +237,11 @@ export class QssClient {
     await this.call(baseUrl, apiKey, 'PUT', `/api/work-orders/${encodeURIComponent(orderId)}`, { status })
   }
 
+  /** Publica un comentario en una orden de QSS (queda a nombre de la API Key, con el autor en el texto). */
+  async postComment(baseUrl: string, apiKey: string, orderId: string, body: string): Promise<void> {
+    await this.call(baseUrl, apiKey, 'POST', '/api/comments', { entityType: 'work_order', entityId: orderId, body })
+  }
+
   /** Envía a QSS la foto de proveedores para su directorio. */
   async syncProviders(baseUrl: string, apiKey: string, providers: unknown[]): Promise<void> {
     await this.call(baseUrl, apiKey, 'PUT', '/api/external-providers/sync', { providers })
@@ -308,10 +313,12 @@ export async function handleWebhook(deps: WebhookDeps, connectionId: unknown, ra
   return { status: 200, body: { outcome } }
 }
 
-export type OutboxAction = 'offered' | 'accepted' | 'declined' | 'start' | 'complete'
+export type OutboxAction = 'offered' | 'accepted' | 'declined' | 'start' | 'complete' | `comment:${string}`
+
+const isCommentAction = (a: OutboxAction): a is `comment:${string}` => a.startsWith('comment:')
 
 export interface SyncDeps {
-  client: Pick<QssClient, 'listOrders' | 'setStatus'> & Partial<Pick<QssClient, 'updateExternalOffer' | 'syncProviders'>>
+  client: Pick<QssClient, 'listOrders' | 'setStatus'> & Partial<Pick<QssClient, 'updateExternalOffer' | 'syncProviders' | 'postComment'>>
   /** Foto de proveedores de la empresa (opcional: sin ella no se sincroniza el directorio). */
   providerSnapshot?(tenantId: string): Promise<unknown[]>
   decrypt(blob: string): string
@@ -353,7 +360,12 @@ export async function processOutbox(deps: SyncDeps, limit = 20, tenantId?: strin
   for (const item of await deps.claim(limit, tenantId)) {
     try {
       const apiKey = deps.decrypt(item.apiKeyEnc)
-      if (item.action === 'start' || item.action === 'complete') {
+      if (isCommentAction(item.action)) {
+        if (!deps.client.postComment) throw new Error('Cliente de QSS sin soporte de comentarios.')
+        const text = typeof item.payload?.body === 'string' ? item.payload.body.trim() : ''
+        const author = typeof item.payload?.author === 'string' && item.payload.author.trim() ? item.payload.author.trim() : 'Usuario'
+        if (text) await deps.client.postComment(item.baseUrl, apiKey, item.qssOrderId, `[QSS Communication · ${author.slice(0, 80)}] ${text}`.slice(0, 2000))
+      } else if (item.action === 'start' || item.action === 'complete') {
         await deps.client.setStatus(item.baseUrl, apiKey, item.qssOrderId, item.action === 'start' ? 'in_progress' : 'completed')
       } else if (deps.client.updateExternalOffer) {
         const contractorName = typeof item.payload?.contractorName === 'string' && item.payload.contractorName.trim()

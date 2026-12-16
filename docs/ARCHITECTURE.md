@@ -17,7 +17,8 @@
 
 ## Integración con QSS (camino A, Fase 6)
 - **QSS → Communication:** webhook firmado (`X-QSS-Signature: t=<ts>,v1=<hmac-sha256>`) con
-  `work_order.created` y `work_order.completed`. Se valida la firma y la antigüedad (5 min) y se procesa de forma idempotente.
+  `work_order.created`, `work_order.completed` y `work_order.commented` (comentarios del personal de QSS en órdenes con contratista externo; para recibirlos, suscribe el webhook también a ese evento). Se valida la firma y la antigüedad (5 min) y se procesa de forma idempotente.
+- **Comentarios:** los de Communication viajan a QSS como comentario de la orden (con el autor en el texto) y los de QSS llegan al historial del trabajo. Los que vienen de la otra parte no se devuelven, para no hacer un ciclo.
 - **Communication → QSS:** API de QSS con una API key `qss_live_…` con permiso de escritura, guardada cifrada (AES-256-GCM)
   y solo accesible desde funciones del servidor.
 - **Respaldo:** consulta periódica a la API de QSS por órdenes nuevas o cambiadas.

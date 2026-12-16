@@ -9,6 +9,7 @@ import { WorkPermits } from './WorkPermits'
 import {
   acceptWorkOffer, assignWork, cancelWork, createWorkRequest, currentPosition, declineWorkOffer, evidenceUrl,
   listMultiTenantWorkRequests, listWorkRequests, reviewWork, workAssignees, workDetail,
+  addWorkComment,
 } from '../lib/api'
 import {
   MAINTENANCE_KIND_LABEL, OFFER_STATUS_LABEL, WORK_PRIORITY_LABEL, WORK_STATUS_LABEL,
@@ -23,7 +24,7 @@ const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-MX',
 const EVENT_LABEL: Record<string, string> = {
   created: 'Solicitud creada', offer_accepted: 'Orden aceptada', offer_declined: 'Orden rechazada',
   assigned: 'Asignada', check_in: 'Entrada registrada', check_out: 'Salida registrada', evidence: 'Evidencia agregada',
-  report_submitted: 'Reporte enviado', review_approved: 'Aprobado', review_rejected: 'Corrección solicitada', canceled: 'Cancelada',
+  comment: 'Comentario', qss_comment: 'Comentario desde QSS', report_submitted: 'Reporte enviado', review_approved: 'Aprobado', review_rejected: 'Corrección solicitada', canceled: 'Cancelada',
 }
 
 type WorkFilter = 'all' | 'pending' | 'preventive' | 'corrective'
@@ -280,6 +281,7 @@ function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onB
   }
   const canAssign = (role === 'staff_manage' || role === 'ext_admin') && (w.status === 'open' || w.status === 'assigned')
   const mine = !!myMemberId && w.assigned_member_id === myMemberId
+  const canComment = role === 'staff_manage' || role === 'ext_admin' || (role === 'ext_technician' && mine)
   const canRun = mine && (role === 'ext_technician' || role === 'ext_admin')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -411,9 +413,23 @@ function WorkDetail({ work: base, tenantId, role, myMemberId, userId, queue, onB
               </li>
             ))}
           </ul>
+          {canComment && w.status !== 'canceled' && <CommentBox busy={busy} onSend={(text) => act(() => addWorkComment(base.id, text))} />}
         </>
       )}
     </section>
+  )
+}
+
+function CommentBox({ busy, onSend }: { busy: boolean; onSend: (text: string) => Promise<unknown> }) {
+  const [text, setText] = useState('')
+  return (
+    <form className="form comment-box" onSubmit={(e) => { e.preventDefault(); void onSend(text.trim()).then(() => setText('')) }}>
+      <label>
+        Agregar un comentario
+        <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} rows={2} />
+      </label>
+      <button className="btn" disabled={busy || text.trim().length === 0}>Comentar</button>
+    </form>
   )
 }
 

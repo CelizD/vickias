@@ -702,6 +702,12 @@ async function fetchWorkDetail(id: string): Promise<WorkDetailData> {
   return { events: ev.data as WorkDetailData['events'], evidence: evi.data as WorkDetailData['evidence'], reports: rep.data as WorkDetailData['reports'] }
 }
 
+/** Comentario en el historial del trabajo; si el trabajo está ligado a una OT de QSS, también se envía a QSS. */
+export async function addWorkComment(requestId: string, body: string): Promise<void> {
+  const { error } = await db().rpc('add_work_comment', { p_request: requestId, p_body: body })
+  fail(error)
+}
+
 export async function createWorkRequest(input: {
   companyId: string; title: string; description: string; location: string; priority: WorkPriority; dueOn: string | null; checklist: string[]; ref: string
   maintenanceKind?: MaintenanceKind; equipmentLabel?: string; offerPending?: boolean
