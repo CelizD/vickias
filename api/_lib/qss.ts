@@ -238,8 +238,8 @@ export class QssClient {
   }
 
   /** Publica un comentario en una orden de QSS (queda a nombre de la API Key, con el autor en el texto). */
-  async postComment(baseUrl: string, apiKey: string, orderId: string, body: string): Promise<void> {
-    await this.call(baseUrl, apiKey, 'POST', '/api/comments', { entityType: 'work_order', entityId: orderId, body })
+  async postComment(baseUrl: string, apiKey: string, orderId: string, body: string, photoDataUrl?: string): Promise<void> {
+    await this.call(baseUrl, apiKey, 'POST', '/api/comments', { entityType: 'work_order', entityId: orderId, body, ...(photoDataUrl ? { photoDataUrl } : {}) })
   }
 
   /** Envía a QSS la foto de proveedores para su directorio. */
@@ -313,14 +313,21 @@ export async function handleWebhook(deps: WebhookDeps, connectionId: unknown, ra
   return { status: 200, body: { outcome } }
 }
 
-export type OutboxAction = 'offered' | 'accepted' | 'declined' | 'start' | 'complete' | `comment:${string}`
+export type OutboxAction = 'offered' | 'accepted' | 'declined' | 'start' | 'complete' | `comment:${string}` | `evidence:${string}`
 
 const isCommentAction = (a: OutboxAction): a is `comment:${string}` => a.startsWith('comment:')
+const isEvidenceAction = (a: OutboxAction): a is `evidence:${string}` => a.startsWith('evidence:')
+
+/** QSS recibe la foto en base64 (≈2.5 MB como máximo): solo van JPG/PNG de hasta este tamaño. */
+export const MAX_EVIDENCE_PHOTO_BYTES = 1_800_000
+const PHOTO_MIMES = new Set(['image/jpeg', 'image/png'])
 
 export interface SyncDeps {
   client: Pick<QssClient, 'listOrders' | 'setStatus'> & Partial<Pick<QssClient, 'updateExternalOffer' | 'syncProviders' | 'postComment'>>
   /** Foto de proveedores de la empresa (opcional: sin ella no se sincroniza el directorio). */
   providerSnapshot?(tenantId: string): Promise<unknown[]>
+  /** Descarga una evidencia del almacén (null si ya no existe). */
+  downloadEvidence?(path: string): Promise<Uint8Array | null>
   decrypt(blob: string): string
   pollTargets(tenantId?: string): Promise<Array<{ tenantId: string; baseUrl: string; apiKeyEnc: string }>>
   pollResult(tenantId: string, error: string | null): Promise<void>
@@ -365,6 +372,24 @@ export async function processOutbox(deps: SyncDeps, limit = 20, tenantId?: strin
         const text = typeof item.payload?.body === 'string' ? item.payload.body.trim() : ''
         const author = typeof item.payload?.author === 'string' && item.payload.author.trim() ? item.payload.author.trim() : 'Usuario'
         if (text) await deps.client.postComment(item.baseUrl, apiKey, item.qssOrderId, `[QSS Communication · ${author.slice(0, 80)}] ${text}`.slice(0, 2000))
+      } else if (isEvidenceAction(item.action)) {
+        if (!deps.client.postComment) throw new Error('Cliente de QSS sin soporte de comentarios.')
+        const str = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+        const author = str(item.payload?.author, 80) || 'Usuario'
+        const name = str(item.payload?.name, 200) || 'archivo'
+        const mime = str(item.payload?.mime, 80)
+        const caption = str(item.payload?.caption, 300)
+        const size = Number(item.payload?.size) || 0
+        const path = str(item.payload?.path, 400)
+        const head = `[QSS Communication · ${author}] Evidencia: ${caption || name}`
+        let photo: string | undefined
+        if (PHOTO_MIMES.has(mime) && size > 0 && size <= MAX_EVIDENCE_PHOTO_BYTES && deps.downloadEvidence && path) {
+          const bytes = await deps.downloadEvidence(path)
+          if (!bytes) throw new Error('No se encontró la evidencia en el almacén.')
+          if (bytes.byteLength <= MAX_EVIDENCE_PHOTO_BYTES) photo = `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`
+        }
+        const text = photo ? head : `${head} (${name}; ${mime === 'application/pdf' ? 'PDF' : 'archivo'} de ${(size / 1_048_576).toFixed(1)} MB). El archivo está en QSS Communication.`
+        await deps.client.postComment(item.baseUrl, apiKey, item.qssOrderId, text.slice(0, 2000), photo)
       } else if (item.action === 'start' || item.action === 'complete') {
         await deps.client.setStatus(item.baseUrl, apiKey, item.qssOrderId, item.action === 'start' ? 'in_progress' : 'completed')
       } else if (deps.client.updateExternalOffer) {

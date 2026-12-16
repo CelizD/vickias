@@ -52,6 +52,11 @@ export function syncDeps(admin: Admin, key: Buffer): SyncDeps {
       must(await admin.rpc('qss_poll_result', { p_tenant: tenantId, p_error: error }), 'qss_poll_result')
     },
     ingest: ingestVia(admin),
+    async downloadEvidence(path) {
+      const { data, error } = await admin.storage.from('evidence').download(path)
+      if (error || !data) return null
+      return new Uint8Array(await data.arrayBuffer())
+    },
     async providerSnapshot(tenantId) {
       return must(await admin.rpc('qss_provider_snapshot', { p_tenant: tenantId }), 'qss_provider_snapshot') as unknown as unknown[]
     },

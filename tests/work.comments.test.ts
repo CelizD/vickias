@@ -174,3 +174,49 @@ describe('comentarios desde QSS', () => {
     expect(ev[0].note.length).toBeLessThanOrEqual(1000)
   })
 })
+
+describe('evidencias hacia QSS', () => {
+  const addEvidence = async (w: string, file: string, mime = 'image/jpeg', size = 1000, caption = 'Sello nuevo') => {
+    await asSuperuser()
+    await db.query(`INSERT INTO storage.objects (bucket_id, name, owner_id) VALUES ('evidence', $1, $2)`, [`${tA}/${acme}/${file}`, u.tecnico])
+    await asUser(u.tecnico)
+    return (await q<{ id: string }>(`SELECT public.work_add_evidence($1, $2, $3, $4, $5, $6) AS id`, [w, `${tA}/${acme}/${file}`, file, mime, size, caption]))[0].id
+  }
+  const evOutbox = async () => {
+    await asSuperuser()
+    return q<{ action: string; payload: any }>(`SELECT action, payload FROM public.qss_outbox WHERE action LIKE 'evidence:%' ORDER BY created_at, action`)
+  }
+  const start = async (w: string) => {
+    await asUser(u.tecnico)
+    await q(`SELECT public.work_check_in($1, NULL, NULL)`, [w])
+  }
+
+  it('con la escritura activada cada evidencia se encola con sus datos y el autor', async () => {
+    await connect(true)
+    const w = await offered('80')
+    await start(w)
+    const id = await addEvidence(w, 'sello.jpg')
+    await addEvidence(w, 'manual.pdf', 'application/pdf', 3_000_000, 'Manual')
+    const rows = (await evOutbox()).filter((r) => ['sello.jpg', 'manual.pdf'].includes(r.payload.name))
+    expect(rows).toHaveLength(2)
+    expect(rows[0].action).toBe(`evidence:${id}`)
+    expect(rows[0].payload).toMatchObject({ path: `${tA}/${acme}/sello.jpg`, name: 'sello.jpg', mime: 'image/jpeg', size: 1000, caption: 'Sello nuevo' })
+    expect(typeof rows[0].payload.author).toBe('string')
+  })
+
+  it('con la escritura desactivada, o en un trabajo que no viene de QSS, no se encola nada', async () => {
+    await connect(false)
+    const w = await offered('81')
+    await start(w)
+    await addEvidence(w, 'sin-escritura.jpg')
+    await connect(true)
+    await asUser(u.coord)
+    const manual = (await q<{ id: string }>(`SELECT public.create_work_request($1, 'Manual 2', '', '', 'normal', NULL, ARRAY[]::text[], '') AS id`, [acme]))[0].id
+    await q(`SELECT public.assign_work_request($1, $2)`, [manual, mTec])
+    await start(manual)
+    await addEvidence(manual, 'manual-sin-qss.jpg')
+    const names = (await evOutbox()).map((r) => r.payload.name)
+    expect(names).not.toContain('sin-escritura.jpg')
+    expect(names).not.toContain('manual-sin-qss.jpg')
+  })
+})

@@ -114,3 +114,47 @@ describe('envío de comentarios a QSS', () => {
     expect(results[0]).toEqual({ id: 'o1', error: 'QSS respondió HTTP 500.' })
   })
 })
+
+describe('envío de evidencias a QSS', () => {
+  const item = (payload: Record<string, unknown>) => ({ id: 'e1', action: 'evidence:22222222-2222-2222-2222-222222222222' as const, qssOrderId: '55', baseUrl: 'https://qss.example.com', apiKeyEnc: 'k', payload })
+  const mk = (payload: Record<string, unknown>, files: Record<string, Uint8Array | null>, posted: any[], results: any[]): SyncDeps => ({
+    client: { listOrders: async () => [], setStatus: async () => {}, postComment: async (_u, key, id, body, photo) => { posted.push({ key, id, body, photo }) } },
+    decrypt: (b) => `dec:${b}`,
+    pollTargets: async () => [], pollResult: async () => {}, ingest: async () => 'applied',
+    claim: async () => [item(payload)],
+    outboxResult: async (id, error) => { results.push({ id, error }) },
+    downloadEvidence: async (path) => files[path] ?? null,
+  })
+  const run = async (d: SyncDeps) => (await import('../api/_lib/qss')).processOutbox(d)
+
+  it('una foto JPG/PNG chica se publica en QSS como comentario con la foto', async () => {
+    const posted: any[] = []
+    const results: any[] = []
+    const d = mk({ path: 't/c/a.jpg', name: 'a.jpg', mime: 'image/jpeg', size: 3, caption: 'Sello nuevo', author: 'Luis' }, { 't/c/a.jpg': new Uint8Array([1, 2, 3]) }, posted, results)
+    expect(await run(d)).toEqual({ sent: 1, failed: 0 })
+    expect(posted).toEqual([{ key: 'dec:k', id: '55', body: '[QSS Communication · Luis] Evidencia: Sello nuevo', photo: 'data:image/jpeg;base64,AQID' }])
+    expect(results).toEqual([{ id: 'e1', error: null }])
+  })
+  it('un PDF o una imagen demasiado grande se avisa con una nota, sin descargar el archivo', async () => {
+    for (const p of [{ mime: 'application/pdf', size: 3_000_000, name: 'manual.pdf' }, { mime: 'image/png', size: 9_000_000, name: 'grande.png' }]) {
+      const posted: any[] = []
+      const d = mk({ path: 't/c/x', caption: '', author: 'Luis', ...p }, {}, posted, [])
+      expect(await run(d)).toEqual({ sent: 1, failed: 0 })
+      expect(posted[0].photo).toBeUndefined()
+      expect(posted[0].body).toContain(`Evidencia: ${p.name}`)
+      expect(posted[0].body).toContain('QSS Communication')
+    }
+  })
+  it('si la foto ya no está en el almacén queda para reintentar', async () => {
+    const results: any[] = []
+    const d = mk({ path: 't/c/falta.jpg', name: 'falta.jpg', mime: 'image/jpeg', size: 10, author: 'Luis' }, {}, [], results)
+    expect(await run(d)).toEqual({ sent: 0, failed: 1 })
+    expect(results[0].error).toMatch(/No se encontró la evidencia/)
+  })
+  it('si lo descargado pesa más de lo declarado, no se manda la foto (solo la nota)', async () => {
+    const posted: any[] = []
+    const d = mk({ path: 't/c/b.jpg', name: 'b.jpg', mime: 'image/jpeg', size: 10, author: 'Luis' }, { 't/c/b.jpg': new Uint8Array(2_000_000) }, posted, [])
+    expect(await run(d)).toEqual({ sent: 1, failed: 0 })
+    expect(posted[0].photo).toBeUndefined()
+  })
+})

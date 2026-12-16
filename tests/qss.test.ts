@@ -233,7 +233,7 @@ describe('escritura de vuelta a QSS', () => {
   }
   const outbox = async () => {
     await asSuperuser()
-    return q<{ action: string; state: string; attempts: number }>(`SELECT action, state, attempts FROM public.qss_outbox ORDER BY created_at, action`)
+    return q<{ action: string; state: string; attempts: number }>(`SELECT action, state, attempts FROM public.qss_outbox WHERE action NOT LIKE 'evidence:%' ORDER BY created_at, action`)
   }
 
   it('con la escritura desactivada no se encola nada', async () => {
@@ -262,7 +262,9 @@ describe('escritura de vuelta a QSS', () => {
 
   it('el servidor toma los pendientes con los datos para enviar; no los toma dos veces', async () => {
     const first = await svc(`SELECT * FROM public.qss_outbox_claim(10)`)
-    expect(first).toHaveLength(3)
+    // 3 avisos de estado + la evidencia que sube finish()
+    expect(first).toHaveLength(4)
+    expect(first.filter((r: any) => String(r.action).startsWith('evidence:'))).toHaveLength(1)
     expect(first[0]).toMatchObject({ base_url: 'https://qss.example.com', api_key_enc: 'v1:aaa:bbb:ccc', qss_order_id: '41' })
     const offeredRow = first.find((r: any) => r.action === 'offered')
     expect(offeredRow?.payload).toMatchObject({ contractorName: 'Acme' })
